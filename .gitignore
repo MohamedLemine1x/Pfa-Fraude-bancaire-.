@@ -1,0 +1,49 @@
+# Data files (too large for git)
+data/raw/*.csv
+data/raw/*.zip
+data/processed/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+
+# Models (binary, too large)
+models/*.joblib
+models/*.pkl
+models/*.pickle
+
+# Environment
+.env
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# LaTeX build artifacts
+rapport/*.aux
+rapport/*.log
+rapport/*.fls
+rapport/*.fdb_latexmk
+rapport/*.lof
+rapport/*.lot
+rapport/*.toc
+rapport/*.out
+rapport/*.synctex.gz
