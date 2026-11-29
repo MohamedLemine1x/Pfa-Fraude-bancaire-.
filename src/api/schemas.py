@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class TransactionInput(BaseModel):
+    step: int
+    type: str
+    amount: float
+    nameOrig: str
+    nameDest: str
+    oldbalanceOrg: float = 0.0
+    newbalanceOrig: float = 0.0
+    oldbalanceDest: float = 0.0
+    newbalanceDest: float = 0.0
+
+
+class PredictRequest(BaseModel):
+    transactions: List[TransactionInput]
+
+
+class ScoredTransaction(BaseModel):
+    step: int
+    type: str
+    amount: float
+    nameOrig: str
+    nameDest: str
+    ml_score: float
+    risk_level: str
+
+
+class PredictResponse(BaseModel):
+    count: int
+    scored_transactions: List[ScoredTransaction]
+
+
+class AlertResponse(BaseModel):
+    alert_id: str
+    tx_id: Optional[str] = None
+    risk_level: str
+    amount: float
+    nameOrig: str
+    nameDest: str
+    ml_score: float
+    type: str
+    step: int
+    timestamp: str
+    status: str
+    analyst: Optional[str] = None
+    comment: str = ""
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class AlertUpdate(BaseModel):
+    status: Optional[str] = None
+    analyst: Optional[str] = None
+    comment: Optional[str] = None
+
+
+class AlertListResponse(BaseModel):
+    total: int
+    alerts: List[AlertResponse]
+
+
+class ModelInfo(BaseModel):
+    model: Optional[str] = None
+    auc_pr: Optional[float] = None
+    auc_roc: Optional[float] = None
+    f1: Optional[float] = None
+    precision: Optional[float] = None
+    recall: Optional[float] = None
+    threshold: Optional[float] = None
+    model_path: Optional[str] = None
+    type: Optional[str] = None
+
+
+class StatsResponse(BaseModel):
+    total_transactions: int
+    fraud_count: int
+    fraud_rate: float
+    alerts_total: int
+    alerts_by_status: Dict[str, int]
+    alerts_by_risk: Dict[str, int]

@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from utils.mock_data import get_alerts, RISK_COLOR
+from utils.data_provider import get_alerts, update_alert, model_available, RISK_COLOR
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 
 st.set_page_config(page_title="Alertes — FraudGuard", layout="wide")
@@ -178,6 +178,9 @@ if sel and sel[0] < len(view):
         new_analyst = sa.text_input("Analyste", value=row["analyst"] or "", key=f"an_{aid}")
         new_comment = st.text_area("Commentaire", value=row["comment"], height=90, key=f"co_{aid}")
         if st.button("Enregistrer", type="primary", key=f"sv_{aid}"):
+            updates = {"status": new_status, "analyst": new_analyst, "comment": new_comment}
+            if model_available():
+                update_alert(aid, updates)
             st.session_state.alerts.at[ridx,"status"]  = new_status
             st.session_state.alerts.at[ridx,"analyst"] = new_analyst
             st.session_state.alerts.at[ridx,"comment"] = new_comment

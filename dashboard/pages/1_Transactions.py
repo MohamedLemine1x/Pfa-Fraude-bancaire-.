@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
-from utils.mock_data import get_transactions, RISK_COLOR, RISK_BG
+from utils.data_provider import get_transactions, RISK_COLOR, RISK_BG
 from utils.style import GLOBAL_CSS, cl, sidebar_nav
 
 st.set_page_config(page_title="Transactions — FraudGuard", layout="wide")

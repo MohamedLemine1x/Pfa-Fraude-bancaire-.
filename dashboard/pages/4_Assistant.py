@@ -10,7 +10,7 @@ import networkx as nx
 import pandas as pd
 import streamlit as st
 
-from utils.mock_data import get_transactions, get_alerts
+from utils.data_provider import get_transactions, get_alerts, model_available
 from utils.style import GLOBAL_CSS, sidebar_nav, html
 
 st.set_page_config(page_title="Assistant IA — FraudGuard", layout="wide")
@@ -286,8 +286,8 @@ def answer_paysim():
         "- Colonnes : step, type, amount, nameOrig, nameDest, 4 soldes, isFraud, isFlaggedFraud", "",
         "**Défi principal** : le déséquilibre des classes. On privilégie donc la précision, le rappel, "
         "le F1 et l'AUC-PR plutôt que l'exactitude.", "",
-        "*Le tableau de bord utilise un échantillon simulé de "
-        f"{len(df)} transactions au format PaySim.*",
+        f"*Le tableau de bord utilise {'un échantillon de données réelles scorées par XGBoost' if model_available() else 'un échantillon simulé'}"
+        f" ({len(df)} transactions).*",
     ])
 
 
@@ -454,7 +454,7 @@ with c_chat:
           </div>
           <div><div class="chat-title">Assistant FraudGuard</div>
                <div class="chat-status"><i></i>Prêt · répond à partir des données du tableau de bord</div></div>
-          <span class="demo-tag">Mode démo · sans LLM</span>
+          <span class="demo-tag">{"ML actif · XGBoost" if model_available() else "Mode démo · sans LLM"}</span>
         </div>
         """)
 
