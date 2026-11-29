@@ -16,6 +16,11 @@ build/
 models/*.joblib
 models/*.pkl
 models/*.pickle
+models/*.json
+models/*.csv
+
+# Database
+data/*.db
 
 # Environment
 .env

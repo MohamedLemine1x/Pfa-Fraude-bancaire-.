@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import streamlit as st
 import plotly.graph_objects as go
 import pandas as pd
-from utils.mock_data import get_transactions, get_alerts
+from utils.data_provider import get_transactions, get_alerts
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 
 st.set_page_config(

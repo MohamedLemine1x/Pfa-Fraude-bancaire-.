@@ -9,7 +9,7 @@ import networkx as nx
 import plotly.graph_objects as go
 import streamlit as st
 
-from utils.mock_data import get_transactions
+from utils.data_provider import get_transactions
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 
 st.set_page_config(page_title="Graphe — FraudGuard", layout="wide")
