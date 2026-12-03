@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
+
+log = logging.getLogger(__name__)
 
 
 class FraudDetectionService:
@@ -19,17 +22,21 @@ class FraudDetectionService:
         feature_names_path: str | Path | None = None,
         graph_features_path: str | Path | None = None,
     ):
+        log.info("Loading model from %s", model_path)
         self.model = joblib.load(model_path)
         self.model_path = Path(model_path)
+        log.info("Model type: %s", type(self.model).__name__)
 
         self.feature_names: list[str] | None = None
         if feature_names_path and Path(feature_names_path).exists():
             with open(feature_names_path) as f:
                 self.feature_names = json.load(f)
+            log.info("Loaded %d feature names", len(self.feature_names))
 
         self.graph_features: pd.DataFrame | None = None
         if graph_features_path and Path(graph_features_path).exists():
             self.graph_features = pd.read_parquet(graph_features_path)
+            log.info("Loaded graph features for %d accounts", len(self.graph_features))
 
     def score_transactions(self, df: pd.DataFrame) -> pd.DataFrame:
         from src.preprocessing.features import engineer_features

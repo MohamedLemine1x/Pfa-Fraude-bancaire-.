@@ -1,5 +1,6 @@
 """FraudGuard FastAPI application."""
 
+import logging
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Optional
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+
+log = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -31,12 +34,15 @@ DB_PATH = DATA_DIR / "alerts.db"
 
 _service: Optional[FraudDetectionService] = None
 _db: Optional[AlertDatabase] = None
+_sample_stats: Optional[dict] = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _service, _db
+    log.info("Starting FraudGuard API ...")
     _db = AlertDatabase(DB_PATH)
+    log.info("Database connected: %s", DB_PATH)
 
     if FraudDetectionService.model_available(MODELS_DIR):
         _service = FraudDetectionService(
@@ -44,12 +50,19 @@ async def lifespan(app: FastAPI):
             feature_names_path=MODELS_DIR / "feature_names.json",
             graph_features_path=DATA_DIR / "processed" / "graph_features.parquet",
         )
+        log.info("Model loaded: %s", MODELS_DIR / "best_model.joblib")
+    else:
+        log.warning("No trained model found in %s", MODELS_DIR)
 
     sample_path = DATA_DIR / "processed" / "dashboard_sample.parquet"
     if sample_path.exists() and _service and _db.count_alerts() == 0:
+        log.info("Seeding alerts from sample ...")
         _seed_alerts_from_sample(sample_path)
+        log.info("Seeded %d alerts", _db.count_alerts())
 
+    log.info("API ready")
     yield
+    log.info("Shutting down API")
     _service = None
     _db = None
 
@@ -94,8 +107,11 @@ async def predict(req: PredictRequest):
     if _service is None:
         raise HTTPException(503, "Model not loaded. Train the model first.")
 
+    log.info("POST /predict — %d transaction(s)", len(req.transactions))
     df = pd.DataFrame([t.model_dump() for t in req.transactions])
     scored = _service.score_transactions(df)
+    n_risky = int((scored["risk_level"] != "FAIBLE").sum())
+    log.info("Scored %d transactions (%d risky)", len(scored), n_risky)
 
     items = [
         ScoredTransaction(
@@ -157,6 +173,7 @@ async def update_alert(alert_id: str, body: AlertUpdate):
 
     _db.update_alert(alert_id, updates)
     updated = _db.get_alert(alert_id)
+    log.info("PATCH /alerts/%s — updated: %s", alert_id, list(updates.keys()))
     return AlertResponse(**updated)
 
 
@@ -170,15 +187,19 @@ async def model_info():
 
 @app.get("/stats", response_model=StatsResponse)
 async def stats():
+    global _sample_stats
     db_stats = _db.get_stats()
 
-    sample_path = DATA_DIR / "processed" / "dashboard_sample.parquet"
-    total_tx = 0
-    fraud_count = 0
-    if sample_path.exists():
-        df = pd.read_parquet(sample_path, columns=["isFraud"])
-        total_tx = len(df)
-        fraud_count = int(df["isFraud"].sum())
+    if _sample_stats is None:
+        sample_path = DATA_DIR / "processed" / "dashboard_sample.parquet"
+        if sample_path.exists():
+            df = pd.read_parquet(sample_path, columns=["isFraud"])
+            _sample_stats = {"total": len(df), "fraud": int(df["isFraud"].sum())}
+        else:
+            _sample_stats = {"total": 0, "fraud": 0}
+
+    total_tx = _sample_stats["total"]
+    fraud_count = _sample_stats["fraud"]
 
     return StatsResponse(
         total_transactions=total_tx,

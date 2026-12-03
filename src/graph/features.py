@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Sequence
 
 import networkx as nx
 import numpy as np
 import pandas as pd
+
+log = logging.getLogger(__name__)
 
 
 GRAPH_FEATURE_COLUMNS: list[str] = [
@@ -44,12 +47,15 @@ def extract_graph_features(
     nodes = list(accounts) if accounts is not None else list(G.nodes())
     n_nodes = G.number_of_nodes()
     large = n_nodes > _LARGE_GRAPH_THRESHOLD
+    log.info("Extracting graph features: %d nodes, %d edges (large=%s)", n_nodes, G.number_of_edges(), large)
 
     in_deg = dict(G.in_degree(nodes))
     out_deg = dict(G.out_degree(nodes))
 
+    log.info("Computing PageRank ...")
     pr = nx.pagerank(G, alpha=0.85, max_iter=50, tol=1e-04)
 
+    log.info("Computing betweenness centrality ...")
     if large:
         bc = nx.betweenness_centrality(G, k=min(200, n_nodes))
     elif n_nodes > _BETWEENNESS_SAMPLE_THRESHOLD:
@@ -57,15 +63,19 @@ def extract_graph_features(
     else:
         bc = nx.betweenness_centrality(G)
 
+    log.info("Detecting cycles ...")
     if large:
         cycle_nodes = set()
     else:
         cycle_nodes = _find_cycle_members(G)
+    log.info("Found %d nodes in cycles", len(cycle_nodes))
 
+    log.info("Detecting communities ...")
     if large:
         communities = {}
     else:
         communities = _detect_communities(G)
+    log.info("Assigned %d nodes to communities", len(communities))
 
     rows: list[dict] = []
     for n in nodes:
@@ -86,8 +96,12 @@ def _find_cycle_members(G: nx.DiGraph) -> set:
     """Find nodes that participate in short directed cycles (length 2–6)."""
     members: set = set()
     try:
+        count = 0
         for cycle in nx.simple_cycles(G, length_bound=_MAX_CYCLE_LENGTH):
             members.update(cycle)
+            count += 1
+            if count >= 200:
+                break
     except (nx.NetworkXError, TypeError):
         pass
     return members

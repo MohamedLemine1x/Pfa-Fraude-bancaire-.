@@ -1,10 +1,15 @@
+import logging
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
-from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 def compute_frequency_features(df: pd.DataFrame) -> dict:
+    log.info("Computing frequency features on %d rows", len(df))
     orig_stats = df.groupby("nameOrig", observed=True).agg(
         orig_tx_count=("amount", "count"),
         orig_avg_amount=("amount", "mean"),
@@ -36,6 +41,7 @@ def apply_frequency_features(
 
 
 def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
+    log.debug("Engineering features for %d rows", len(df))
     out = pd.DataFrame(index=df.index)
 
     out["amount"] = df["amount"]

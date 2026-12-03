@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import time
 from datetime import datetime, timedelta
@@ -14,6 +15,10 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.logging_config import setup_logging
+
+log = logging.getLogger(__name__)
 
 from src.preprocessing.loader import load_raw_data, clean_data
 from src.preprocessing.features import (
@@ -31,6 +36,7 @@ from src.models.serializer import save_model
 
 
 def main():
+    setup_logging()
     parser = argparse.ArgumentParser(description="FraudGuard ML training pipeline")
     parser.add_argument("--raw-path", default=str(PROJECT_ROOT / "data" / "raw" / "paysim dataset.csv"))
     parser.add_argument("--output-dir", default=str(PROJECT_ROOT / "data" / "processed"))
@@ -188,7 +194,10 @@ def _generate_dashboard_sample(
         "nameOrig", "nameDest", "oldbalanceOrg", "newbalanceOrig",
         "oldbalanceDest", "newbalanceDest", "isFraud", "ml_score", "risk_level",
     ]
-    sample[keep].to_parquet(output_dir / "dashboard_sample.parquet", index=False)
+    out = sample[keep].copy()
+    for col in out.select_dtypes("category").columns:
+        out[col] = out[col].cat.remove_unused_categories()
+    out.to_parquet(output_dir / "dashboard_sample.parquet", index=False)
     print(f"       Dashboard sample: {len(sample)} rows ({n_fraud} fraud, {n_legit} legit)")
 
 

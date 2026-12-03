@@ -180,7 +180,7 @@ def html(markup):
 
 
 def sidebar_nav(*_args, **_kwargs):
-    from utils.mock_data import get_transactions, get_alerts
+    from utils.data_provider import get_transactions, get_alerts
 
     df = get_transactions()
     al = st.session_state.get("alerts")

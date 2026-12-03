@@ -110,7 +110,13 @@ def graph_patterns(data):
             G[r.nameOrig][r.nameDest]["amount"] += r.amount
         else:
             G.add_edge(r.nameOrig, r.nameDest, amount=r.amount)
-    cycles = sorted((c for c in nx.simple_cycles(G, length_bound=6) if len(c) >= 2), key=len, reverse=True)
+    _raw = []
+    for c in nx.simple_cycles(G, length_bound=6):
+        if len(c) >= 2:
+            _raw.append(c)
+        if len(_raw) >= 50:
+            break
+    cycles = sorted(_raw, key=len, reverse=True)
     fan_out = sorted(((n, G.out_degree(n)) for n in G if G.out_degree(n) >= 4), key=lambda x: -x[1])
     fan_in = sorted(((n, G.in_degree(n)) for n in G if G.in_degree(n) >= 4), key=lambda x: -x[1])
     pr = nx.pagerank(G, weight="amount") if G.number_of_edges() else {}

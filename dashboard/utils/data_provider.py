@@ -7,20 +7,27 @@ Alerts are persisted in SQLite so they survive Streamlit refreshes.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
 
+_BASE = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(_BASE))
+
 import numpy as np
 import pandas as pd
 
-_BASE = Path(__file__).resolve().parent.parent.parent
+from src.logging_config import setup_logging
+
+setup_logging()
+log = logging.getLogger(__name__)
+
 _MODELS_DIR = _BASE / "models"
 _PROCESSED_DIR = _BASE / "data" / "processed"
 _SAMPLE_PATH = _PROCESSED_DIR / "dashboard_sample.parquet"
 _MODEL_PATH = _MODELS_DIR / "best_model.joblib"
 
-sys.path.insert(0, str(_BASE))
 from src.db.database import AlertDatabase
 
 _db = AlertDatabase(_BASE / "data" / "alerts.db")
@@ -39,7 +46,11 @@ _AL: pd.DataFrame | None = None
 
 
 def _load_real_data() -> pd.DataFrame:
+    log.info("Loading real data from %s", _SAMPLE_PATH.name)
     df = pd.read_parquet(_SAMPLE_PATH)
+
+    for col in df.select_dtypes("category").columns:
+        df[col] = df[col].cat.remove_unused_categories()
 
     expected = [
         "id", "step", "timestamp", "type", "amount",
@@ -69,41 +80,39 @@ def _load_real_data() -> pd.DataFrame:
         if c in df.columns:
             df[c] = df[c].astype("float64")
 
+    log.info("Loaded %d transactions (%.1f MB)", len(df), df.memory_usage(deep=True).sum() / 1e6)
     return df[expected].copy()
 
 
 def _build_alerts(df: pd.DataFrame) -> pd.DataFrame:
     suspicious = df[df["risk_level"].isin(["ELEVE", "MODERE"])].copy()
-    statuses = ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"]
-    weights = [0.45, 0.25, 0.20, 0.10]
-    rng = np.random.default_rng(42)
+    n = len(suspicious)
+    if n == 0:
+        return pd.DataFrame()
 
-    rows = []
-    for i, (_, tx) in enumerate(suspicious.iterrows()):
-        rows.append({
-            "alert_id": f"ALT-{1000 + i}",
-            "tx_id": tx["id"],
-            "risk_level": tx["risk_level"],
-            "amount": tx["amount"],
-            "nameOrig": tx["nameOrig"],
-            "nameDest": tx["nameDest"],
-            "ml_score": tx["ml_score"],
-            "type": tx["type"],
-            "step": tx["step"],
-            "timestamp": tx["timestamp"],
-            "status": rng.choice(statuses, p=[w / sum(weights) for w in weights]),
-            "analyst": rng.choice(["A.Benali", "S.Ould", "F.Mansouri", None]),
-            "comment": "",
-        })
-    return pd.DataFrame(rows)
+    rng = np.random.default_rng(42)
+    statuses = ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"]
+    probs = np.array([0.45, 0.25, 0.20, 0.10])
+    analysts = ["A.Benali", "S.Ould", "F.Mansouri", None]
+
+    alerts = suspicious[["id", "risk_level", "amount", "nameOrig", "nameDest",
+                          "ml_score", "type", "step", "timestamp"]].rename(
+        columns={"id": "tx_id"}).reset_index(drop=True)
+    alerts.insert(0, "alert_id", [f"ALT-{1000 + i}" for i in range(n)])
+    alerts["status"] = rng.choice(statuses, size=n, p=probs / probs.sum())
+    alerts["analyst"] = rng.choice(analysts, size=n)
+    alerts["comment"] = ""
+    return alerts
 
 
 def get_transactions() -> pd.DataFrame:
     global _TX
     if _TX is None:
         if model_available():
+            log.info("Mode ML actif — chargement des données réelles")
             _TX = _load_real_data()
         else:
+            log.info("Mode démo — génération de données simulées")
             from utils.mock_data import generate_transactions
             _TX = generate_transactions(400)
     return _TX.copy()
@@ -115,13 +124,17 @@ def get_alerts() -> pd.DataFrame:
         return _AL.copy()
 
     if model_available() and _db.count_alerts() == 0:
+        log.info("No alerts in DB — seeding from transactions")
         alerts_df = _build_alerts(get_transactions())
         _db.insert_alerts(alerts_df.to_dict("records"))
+        log.info("Seeded %d alerts into database", len(alerts_df))
 
     if _db.count_alerts() > 0:
         _AL = pd.DataFrame(_db.get_alerts(limit=5000))
+        log.info("Loaded %d alerts from database", len(_AL))
     else:
         _AL = _build_alerts(get_transactions())
+        log.info("Generated %d alerts (mock mode)", len(_AL))
 
     return _AL.copy()
 

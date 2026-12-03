@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from src.preprocessing.features import engineer_features
+from src.preprocessing.features import engineer_features, apply_frequency_features, compute_frequency_features
 from src.graph.features import merge_graph_features
 
 
@@ -12,8 +12,14 @@ def predict_fraud(
     threshold: float,
     feature_columns: list[str],
     graph_features: pd.DataFrame | None = None,
+    freq_maps: dict | None = None,
 ) -> pd.DataFrame:
     result = df.copy()
+
+    if freq_maps is not None:
+        result = apply_frequency_features(result, freq_maps)
+    elif any(c in feature_columns for c in ("orig_tx_count", "orig_avg_amount", "dest_tx_count", "dest_avg_amount")):
+        result = apply_frequency_features(result, compute_frequency_features(result))
 
     result = engineer_features(result)
 
@@ -30,9 +36,8 @@ def predict_fraud(
     result["ml_score"] = probas
     result["risk_level"] = pd.cut(
         probas,
-        bins=[0, 0.3, 0.7, 1.0],
-        labels=["Faible", "Moyen", "Élevé"],
-        include_lowest=True,
-    )
+        bins=[-0.01, 0.50, 0.80, 1.01],
+        labels=["FAIBLE", "MODERE", "ELEVE"],
+    ).astype(str)
 
     return result
