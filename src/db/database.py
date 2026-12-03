@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+log = logging.getLogger(__name__)
 
 _DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "alerts.db"
 
@@ -29,6 +31,9 @@ CREATE TABLE IF NOT EXISTS alerts (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
+CREATE INDEX IF NOT EXISTS idx_alerts_risk ON alerts(risk_level);
+CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at DESC);
 """
 
 
@@ -36,6 +41,7 @@ class AlertDatabase:
     def __init__(self, db_path: str | Path = _DEFAULT_DB):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        log.info("Opening database: %s", self.db_path)
         self.init_db()
 
     @contextmanager

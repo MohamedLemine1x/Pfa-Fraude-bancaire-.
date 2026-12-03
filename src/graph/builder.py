@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-import pandas as pd
+import logging
+
 import networkx as nx
+import pandas as pd
+
+log = logging.getLogger(__name__)
 
 
 def build_transaction_graph(
@@ -25,7 +29,9 @@ def build_transaction_graph(
     else:
         subset["_score"] = 0.0
 
+    log.info("Building graph from %d TRANSFER/CASH_OUT transactions", len(subset))
     if subset.empty:
+        log.warning("No TRANSFER/CASH_OUT transactions found")
         return nx.DiGraph()
 
     agg = (
@@ -34,14 +40,12 @@ def build_transaction_graph(
         .reset_index()
     )
 
-    G = nx.DiGraph()
-    for row in agg.itertuples(index=False):
-        G.add_edge(
-            row.nameOrig,
-            row.nameDest,
-            total_amount=float(row.total_amount),
-            tx_count=int(row.tx_count),
-            max_score=float(row.max_score),
-        )
-
+    G = nx.from_pandas_edgelist(
+        agg,
+        source="nameOrig",
+        target="nameDest",
+        edge_attr=["total_amount", "tx_count", "max_score"],
+        create_using=nx.DiGraph,
+    )
+    log.info("Graph built: %d nodes, %d edges", G.number_of_nodes(), G.number_of_edges())
     return G

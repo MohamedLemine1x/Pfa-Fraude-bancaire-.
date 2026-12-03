@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from sklearn.metrics import (
@@ -11,6 +13,8 @@ from sklearn.metrics import (
     roc_auc_score,
     confusion_matrix,
 )
+
+log = logging.getLogger(__name__)
 
 
 def find_optimal_threshold(y_true: np.ndarray, y_proba: np.ndarray) -> float:
@@ -34,7 +38,7 @@ def evaluate_model(
 
     tn, fp, fn, tp = confusion_matrix(y_true, y_pred).ravel()
 
-    return {
+    result = {
         "model": model_name,
         "auc_pr": float(average_precision_score(y_true, y_proba)),
         "auc_roc": float(roc_auc_score(y_true, y_proba)),
@@ -47,6 +51,10 @@ def evaluate_model(
         "fn": int(fn),
         "tn": int(tn),
     }
+    log.info("%s — AUC-PR=%.4f  AUC-ROC=%.4f  F1=%.4f  P=%.4f  R=%.4f  threshold=%.3f  TP=%d FP=%d FN=%d TN=%d",
+             model_name, result["auc_pr"], result["auc_roc"], result["f1"],
+             result["precision"], result["recall"], threshold, tp, fp, fn, tn)
+    return result
 
 
 def compare_models(results: list[dict]) -> pd.DataFrame:

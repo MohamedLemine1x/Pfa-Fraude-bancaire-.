@@ -94,7 +94,7 @@ if sub.empty:
     st.info("Aucune transaction pour ces filtres. Élargissez la période ou les niveaux de risque.")
     st.stop()
 
-edges = (sub.groupby(["nameOrig", "nameDest"])
+edges = (sub.groupby(["nameOrig", "nameDest"], observed=True)
             .agg(amount=("amount", "sum"), count=("id", "count"), score=("ml_score", "max"),
                  risk=("risk_level", lambda s: max(s, key=RISK_RANK.get)),
                  first=("step", "min"), last=("step", "max"))
@@ -128,7 +128,13 @@ S = G.edge_subgraph([(u, v) for u, v, d in G.edges(data=True) if d["risk"] != "F
 s_in = {n: sum(d["amount"] for *_, d in S.in_edges(n, data=True)) for n in S}
 s_out = {n: sum(d["amount"] for *_, d in S.out_edges(n, data=True)) for n in S}
 
-cycles = sorted((c for c in nx.simple_cycles(S, length_bound=6) if len(c) >= 2), key=len, reverse=True)[:12]
+_raw_cycles = []
+for c in nx.simple_cycles(S, length_bound=6):
+    if len(c) >= 2:
+        _raw_cycles.append(c)
+    if len(_raw_cycles) >= 50:
+        break
+cycles = sorted(_raw_cycles, key=len, reverse=True)[:12]
 cycle_edges = {(c[i], c[(i + 1) % len(c)]) for c in cycles for i in range(len(c))}
 roles = defaultdict(list)
 for c in cycles:
@@ -146,7 +152,7 @@ for n in transit:
     roles[n].append("transit")
 
 pagerank = nx.pagerank(G, weight="amount") if G.number_of_edges() else {n: 0 for n in nodes}
-between = nx.betweenness_centrality(G) if len(nodes) > 2 else {n: 0 for n in nodes}
+between = nx.betweenness_centrality(G, k=min(len(nodes), 50)) if len(nodes) > 2 else {n: 0 for n in nodes}
 
 # ── KPIs ──
 nb_high = sum(1 for n in nodes if risk_of[n] == "ELEVE")
@@ -177,7 +183,7 @@ if layout_algo == "Kamada-Kawai":
 elif layout_algo == "Circulaire":
     pos = nx.circular_layout(G)
 else:
-    pos = nx.spring_layout(G, seed=7, k=2.6 / np.sqrt(n_nodes), iterations=250)
+    pos = nx.spring_layout(G, seed=7, k=2.6 / np.sqrt(n_nodes), iterations=80)
 
 # ── Figure ──
 fig = go.Figure()
