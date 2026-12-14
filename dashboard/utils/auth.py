@@ -49,7 +49,9 @@ _K_REFUS = "auth_refus"
 _K_ACCT = "auth_account"
 _K_ANALYST = "auth_analyst_name"
 _K_TOKEN = "auth_api_token"
-_AUTH_KEYS = (_K_SID, _K_USER, _K_ROLE, _K_LOGIN_AT, _K_LAST, _K_ACCT, _K_ANALYST, _K_TOKEN)
+_K_REFRESH = "auth_api_refresh"
+_AUTH_KEYS = (_K_SID, _K_USER, _K_ROLE, _K_LOGIN_AT, _K_LAST, _K_ACCT, _K_ANALYST,
+              _K_TOKEN, _K_REFRESH)
 
 ROLE_LABELS = {
     "admin": "Administrateur",
@@ -172,6 +174,7 @@ def _consume_handoff() -> None:
     st.session_state[_K_ACCT] = data.get("account", "")
     st.session_state[_K_ANALYST] = data.get("analyst_name", "")
     st.session_state[_K_TOKEN] = data.get("access_token", "")
+    st.session_state[_K_REFRESH] = data.get("refresh_token", "")
     st.session_state[_K_LOGIN_AT] = time.time()
     st.session_state[_K_LAST] = time.time()
 
@@ -319,3 +322,32 @@ def api_token() -> str:
     n'authentifie plus personne lui-meme.
     """
     return st.session_state.get(_K_TOKEN, "")
+
+
+def refresh_api_token() -> str:
+    """Echange le jeton de rafraichissement contre une nouvelle paire.
+
+    Appele par data_provider sur un 401. L'API fait tourner le jeton de
+    rafraichissement (l'ancien est revoque) : les deux jetons sont donc
+    remplaces. Renvoie le nouveau jeton d'acces, ou "" en cas d'echec.
+    """
+    jeton = st.session_state.get(_K_REFRESH, "")
+    if not jeton:
+        return ""
+    try:
+        http = requests.Session()
+        csrf = http.get(f"{API_URL}/api/csrf-token", timeout=5).json()["csrf_token"]
+        resp = http.post(
+            f"{API_URL}/api/auth/refresh",
+            json={"refresh_token": jeton},
+            headers={"X-CSRF-Token": csrf},
+            timeout=5,
+        )
+    except requests.RequestException:
+        return ""
+    if resp.status_code != 200:
+        return ""
+    data = resp.json()
+    st.session_state[_K_TOKEN] = data["access_token"]
+    st.session_state[_K_REFRESH] = data["refresh_token"]
+    return data["access_token"]

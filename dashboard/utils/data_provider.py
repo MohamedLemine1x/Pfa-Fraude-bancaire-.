@@ -44,11 +44,54 @@ def model_available() -> bool:
 API_URL = os.getenv("FRAUDSCORE_API_URL", "http://localhost:8010")
 
 
+class JetonExpire(Exception):
+    """L'API a repondu 401 : le jeton d'acces a expire ou a ete revoque."""
+
+
 def _appel(chemin: str, jeton: str) -> dict:
     r = requests.get(f"{API_URL}{chemin}",
                      headers={"Authorization": f"Bearer {jeton}"}, timeout=30)
+    if r.status_code == 401:
+        # Exception dediee plutot que raise_for_status() : l'appelant sait ainsi
+        # qu'un renouvellement suffit. st.cache_data ne met pas d'exception en
+        # cache, l'appel suivant repartira donc bien vers l'API.
+        raise JetonExpire(chemin)
     r.raise_for_status()
     return r.json()
+
+
+def _avec_renouvellement(appel):
+    """Execute `appel(role, compte, jeton)`, en renouvelant le jeton une fois.
+
+    Le jeton d'acces expire au bout de 15 minutes alors qu'une session de
+    travail dure bien davantage. Sur un 401, on l'echange contre un nouveau via
+    le jeton de rafraichissement, puis on rejoue la requete une seule fois. Si
+    le renouvellement echoue, la session est close proprement plutot que de
+    laisser la page tomber en erreur.
+    """
+    from utils.auth import logout, refresh_api_token
+
+    role, compte, jeton = _contexte()
+    try:
+        return appel(role, compte, jeton)
+    except JetonExpire:
+        nouveau = refresh_api_token()
+        if not nouveau:
+            logout("Votre session a expire. Merci de vous reconnecter.")
+        return appel(role, compte, nouveau)
+
+
+def _ecriture_csrf() -> requests.Session:
+    """Session HTTP portant le cookie et l'en-tete CSRF.
+
+    Le middleware CSRF de l'API rejette toute ecriture sans ce double jeton.
+    Le dashboard l'omettait : ses PATCH recevaient un 403, si bien que ni la
+    reponse du client ni les decisions de l'analyste n'atteignaient la base.
+    """
+    http = requests.Session()
+    csrf = http.get(f"{API_URL}/api/csrf-token", timeout=5).json()["csrf_token"]
+    http.headers["X-CSRF-Token"] = csrf
+    return http
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -90,26 +133,34 @@ def get_transactions() -> pd.DataFrame:
     Le dashboard ne lit plus les fichiers directement : l'autorisation est
     appliquee une seule fois, cote serveur (section 14.12 du rapport).
     """
-    role, compte, jeton = _contexte()
-    if not jeton:
+    if not _contexte()[2]:
         return pd.DataFrame()
-    return _transactions_api(role, compte, jeton)
+    return _avec_renouvellement(_transactions_api)
 
 
 def get_alerts() -> pd.DataFrame:
-    role, compte, jeton = _contexte()
-    if not jeton:
+    if not _contexte()[2]:
         return pd.DataFrame()
-    return _alertes_api(role, compte, jeton)
+    return _avec_renouvellement(_alertes_api)
 
 
 def update_alert(alert_id: str, updates: dict) -> bool:
     """Mise a jour via l'API : elle seule decide si l'appelant en a le droit."""
-    role, compte, jeton = _contexte()
-    if not jeton:
+    if not _contexte()[2]:
         return False
-    r = requests.patch(f"{API_URL}/alerts/{alert_id}", json=updates,
-                       headers={"Authorization": f"Bearer {jeton}"}, timeout=15)
+
+    def _patch(role: str, compte: str, jeton: str) -> requests.Response:
+        r = _ecriture_csrf().patch(f"{API_URL}/alerts/{alert_id}", json=updates,
+                                   headers={"Authorization": f"Bearer {jeton}"}, timeout=15)
+        if r.status_code == 401:
+            raise JetonExpire(f"/alerts/{alert_id}")
+        return r
+
+    try:
+        r = _avec_renouvellement(_patch)
+    except requests.RequestException as e:
+        log.warning("API injoignable pour %s : %s", alert_id, e)
+        return False
     if r.status_code == 200:
         _alertes_api.clear()
         return True
@@ -119,5 +170,6 @@ def update_alert(alert_id: str, updates: dict) -> bool:
 
 def get_alert_stats() -> dict:
     """Statistiques servies par l'API, donc deja restreintes au perimetre."""
-    role, compte, jeton = _contexte()
-    return _appel("/stats", jeton) if jeton else {}
+    if not _contexte()[2]:
+        return {}
+    return _avec_renouvellement(lambda role, compte, jeton: _appel("/stats", jeton))

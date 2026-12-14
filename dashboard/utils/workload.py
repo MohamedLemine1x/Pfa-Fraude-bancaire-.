@@ -10,9 +10,25 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from utils.contestation import est_contestee
 from utils.style import html
 
 _OUVERTS = ["EN_ATTENTE", "EN_COURS"]
+
+
+def file_prioritaire(ouverts: pd.DataFrame, top: int = 5) -> pd.DataFrame:
+    """Dossiers ouverts a traiter en premier.
+
+    Une contestation du client passe avant tout : c'est une information de
+    terrain, plus forte qu'une probabilite du modele. Un dossier conteste
+    remonte donc en tete meme avec un score faible ; a egalite, le score puis
+    le montant departagent.
+    """
+    return (
+        ouverts.assign(conteste=est_contestee(ouverts))
+        .sort_values(["conteste", "ml_score", "amount"], ascending=False)
+        .head(top)
+    )
 
 
 def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
@@ -53,15 +69,14 @@ def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
         html('<div class="wl-sep"></div>')
         return
 
-    # Priorite : score du modele, puis montant.
-    file = ouverts.sort_values(["ml_score", "amount"], ascending=False).head(top)
+    # Priorite : contestation du client, puis score du modele, puis montant.
+    file = file_prioritaire(ouverts, top)
     html('<div class="wl-sub">A traiter en priorite</div>')
 
     lignes = []
     for r in file.itertuples():
-        conteste = (getattr(r, "client_response", "") or "") == "contestee"
         marque = ('<span class="wl-conteste">conteste par le client</span>'
-                  if conteste else "")
+                  if r.conteste else "")
         lignes.append(
             f'<div class="wl-row">'
             f'<span class="wl-risk risk-{r.risk_level}">{r.risk_level}</span>'

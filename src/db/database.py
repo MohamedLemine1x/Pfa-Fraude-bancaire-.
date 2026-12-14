@@ -161,6 +161,44 @@ class AlertDatabase:
             )
         return cur.rowcount > 0
 
+    def assurer_dossier_demo(self, compte: str, analyste: str) -> str | None:
+        """Garantit qu'un dossier ouvert du `compte` est assigne a `analyste`.
+
+        Sans cela, le parcours de contestation est indemontrable : le client
+        conteste, mais aucune de ses alertes n'apparait dans le plan de charge
+        de l'analyste de demonstration. Idempotent : ne modifie rien si un tel
+        dossier existe deja. Renvoie l'identifiant de l'alerte modifiee.
+        """
+        if not compte or not analyste:
+            return None
+        concerne = "(nameOrig = ? OR nameDest = ?)"
+        with self._connect() as conn:
+            deja = conn.execute(
+                f"SELECT 1 FROM alerts WHERE {concerne} AND analyst = ? "
+                "AND status IN ('EN_ATTENTE', 'EN_COURS') LIMIT 1",
+                (compte, compte, analyste),
+            ).fetchone()
+            if deja:
+                return None
+            # Un dossier deja ouvert est prefere : rouvrir un dossier clos
+            # effacerait une decision d'analyste.
+            cible = conn.execute(
+                f"SELECT alert_id, status FROM alerts WHERE {concerne} "
+                "ORDER BY status IN ('EN_ATTENTE', 'EN_COURS') DESC, ml_score DESC "
+                "LIMIT 1",
+                (compte, compte),
+            ).fetchone()
+            if not cible:
+                return None
+            statut = (cible["status"] if cible["status"] in ("EN_ATTENTE", "EN_COURS")
+                      else "EN_ATTENTE")
+            conn.execute(
+                "UPDATE alerts SET analyst = ?, status = ?, updated_at = ? "
+                "WHERE alert_id = ?",
+                (analyste, statut, datetime.utcnow().isoformat(), cible["alert_id"]),
+            )
+        return cible["alert_id"]
+
     def count_alerts(self, filters: dict[str, Any] | None = None) -> int:
         query = "SELECT COUNT(*) FROM alerts"
         params: list[Any] = []

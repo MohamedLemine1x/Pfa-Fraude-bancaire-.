@@ -26,6 +26,9 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.controle_qualite import (
+    MIN_SCORES_DISTINCTS, EchantillonAberrant, controler_echantillon,
+)
 from src.logging_config import setup_logging
 from src.preprocessing.loader import load_raw_data, clean_data
 from src.preprocessing.features import (
@@ -116,9 +119,18 @@ def main() -> None:
     ap.add_argument("--accounts", nargs="+", required=True,
                     help="Comptes dont l'historique complet est conserve")
     ap.add_argument("--total", type=int, default=5000)
+    ap.add_argument("--min-scores", type=int, default=MIN_SCORES_DISTINCTS,
+                    help="Nombre minimal de scores distincts exige (controle de qualite)")
     args = ap.parse_args()
 
     out = build(args.accounts, n_total=args.total)
+    # Garde-fou avant toute ecriture : un echantillon aberrant ne doit pas
+    # remplacer silencieusement le precedent (voir src/controle_qualite.py).
+    try:
+        controler_echantillon(out, min_scores=args.min_scores)
+    except EchantillonAberrant as e:
+        log.error("%s", e)
+        raise SystemExit(str(e)) from None
     chemin = PROCESSED / "dashboard_sample.parquet"
     out.to_parquet(chemin, index=False)
     log.info("Ecrit : %s (%d lignes)", chemin, len(out))

@@ -2268,10 +2268,15 @@ par `python3 -m pytest tests/`.
 | `tests/test_dashboard_rbac.py` | Cloisonnement par rôle dans Streamlit, via `AppTest` | 13 |
 | `tests/test_hardening.py` | Autorisation unifiée, persistance, verrouillage par compte, audit, cookies | 15 |
 | *(dont migration API)* | Endpoints filtrés, matrice du `PATCH`, cloisonnement serveur | +5 |
-| **Total** | | **86** |
+| `tests/test_contestation.py` | Boucle de contestation client, dossier de démonstration (section 19.2) | 9 |
+| `tests/test_controle_qualite.py` | Contrôle de qualité de l'échantillon (section 19.4) | 5 |
+| `tests/test_renouvellement_jeton.py` | Renouvellement du jeton et écritures CSRF du dashboard (section 19.3) | 8 |
+| *(dont `test_api_rbac.py`, section 19)* | Remise de session renouvelable, écriture CSRF du dashboard | +2 |
+| **Total** | | **110** |
 
-Les tests d'API sont automatiquement ignorés (`skip`) si le serveur n'est pas démarré,
-afin que la suite reste exécutable hors environnement complet.
+Les tests d'API, ainsi que les tests du dashboard qui chargent des données, sont
+automatiquement ignorés (`skip`) si le serveur n'est pas démarré, afin que la suite reste
+exécutable hors environnement complet et en intégration continue (section 19.5).
 
 Trois propriétés méritent d'être soulignées, car elles correspondent aux défauts
 réellement rencontrés :
@@ -2437,7 +2442,7 @@ La Phase 2 du projet FraudScore a permis de passer d'une conception théorique �
 - **Contrôle d'accès par rôle** : trois profils (administrateur, analyste, client) aux périmètres de données disjoints, contrôlés côté serveur et non à l'affichage
 - **Journal d'audit scellé** : chaînage par empreinte rendant toute altération détectable, avec purge consignée
 - **Architecture hybride React / Streamlit** : React porte l'authentification, Streamlit les sept écrans d'analyse, reliés par une remise de session à usage unique
-- **Suite de tests** : **86 tests** couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
+- **Suite de tests** : **110 tests**, exécutés à chaque *push* par intégration continue, couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
 - **Autorisation centralisée** : les règles vivent dans un module unique (`src/api/authz.py`) et le dashboard lit ses données **via l'API**, de sorte que le cloisonnement ne soit plus écrit deux fois (sections 14.9 et 14.12)
 - **État de sécurité persisté** : sessions, verrouillages, jetons révoqués et journal d'audit survivent au redémarrage, identifiants stockés hachés
 - **Analyse critique du modèle** : identification et quantification d'une fuite structurelle du générateur PaySim, avec proposition d'une performance réaliste
@@ -2470,7 +2475,7 @@ test hors navigateur ne pouvait exposer.
 
 ### Perspectives
 
-- **Déploiement** : containerisation Docker, CI/CD, déploiement cloud (Azure/AWS)
+- **Déploiement** : containerisation Docker, déploiement continu (l'intégration continue est en place, section 19.5), déploiement cloud (Azure/AWS)
 - **Données temps réel** : intégration Kafka/Redis pour le streaming de transactions
 - **Modèle GNN** : *écarté sur ces données* (section 15.9) ; pertinent en revanche sur des données bancaires réelles, où le graphe est dense et persistant
 - **Monitoring** : Grafana + Prometheus pour le suivi des performances du modèle en production
@@ -2480,7 +2485,7 @@ test hors navigateur ne pouvait exposer.
 
 Par ordre de criticité pour la suite du projet :
 
-1. **Renouvellement automatique du jeton côté React et côté dashboard** — le jeton d'accès expire en 15 minutes et aucun des deux clients ne traite le code 401 ; le jeton de rafraîchissement existe et sa rotation fonctionne, il manque l'interception (sections 13.7 et 14.12)
+1. ~~**Renouvellement automatique du jeton côté React et côté dashboard**~~ — *traité, section 19.2*
 2. **Limitation de débit par utilisateur plutôt que par IP** — derrière un proxy partagé, le plafond devient collectif ; le passage du dashboard par l'API a rendu ce point concret (section 14.12)
 3. **Portage progressif des écrans restants en React**, en s'appuyant sur les composants déjà écrits (section 13.6)
 4. **Terminaison TLS** devant l'API, aujourd'hui signalée au démarrage mais non assurée (section 14.9)
@@ -2489,4 +2494,96 @@ Par ordre de criticité pour la suite du projet :
 Les travaux suivants, inscrits ici dans les versions précédentes, sont **achevés** :
 reconstruction de l'échantillon autour de comptes actifs (12.7), persistance de l'état de
 sécurité et journal d'audit (14.6 et 14.9), rapatriement de la suite de tests (16.1),
-centralisation de l'autorisation (14.9) et migration du dashboard vers l'API (14.12).
+centralisation de l'autorisation (14.9), migration du dashboard vers l'API (14.12),
+puis fermeture de la boucle de contestation client, contrôle de qualité de l'échantillon et
+intégration continue (section 19).
+
+
+---
+
+## 19. Fermeture de la boucle de contestation et garde-fous
+
+Cette section traite les quatre premiers points de `TODO.md`. En les traitant, un défaut plus grave que ceux qui étaient listés est apparu : il est décrit en premier, car il rendait le premier point impossible à atteindre.
+
+### 19.1 Un défaut bloquant : aucune écriture du dashboard n'aboutissait
+
+L'intergiciel CSRF de l'API (section 14.9) refuse toute requête `POST`, `PATCH` ou `DELETE` qui ne présente pas à la fois le cookie `fraudguard_csrf` et l'en-tête `X-CSRF-Token` correspondant. Depuis la migration du dashboard vers l'API (section 14.12), la fonction `update_alert` de `dashboard/utils/data_provider.py` envoyait son `PATCH` avec le seul jeton d'accès. L'API répondait donc systématiquement **403**.
+
+Deux conséquences en découlaient :
+
+- **ni la contestation d'un client, ni la décision d'un analyste n'étaient enregistrées** en base ;
+- la page Alertes ne lisait pas la réponse de l'API : elle modifiait sa copie locale et affichait « Alerte mise à jour ». L'échec était donc invisible.
+
+La correction comporte deux volets. Une fonction `_ecriture_csrf()` ouvre une session HTTP, obtient un jeton par `GET /api/csrf-token`, puis le place dans l'en-tête de toutes les écritures. La page Alertes n'affiche plus le succès que si l'API l'a confirmé ; dans le cas contraire, elle indique que rien n'a été enregistré.
+
+Un second défaut, plus discret, masquait lui aussi les contestations. Les pages lisaient les alertes **une seule fois par session** dans `st.session_state`. Un analyste connecté avant qu'un client conteste ne voyait jamais cette contestation. Les pages `app.py`, `2_Alertes.py`, `4_Assistant.py` et la barre latérale relisent désormais les alertes à chaque affichage, à travers le cache de 60 secondes de `data_provider`.
+
+### 19.2 Contestation client : de l'écriture à l'analyste
+
+Le critère de reconnaissance d'une contestation est isolé dans un module unique, `dashboard/utils/contestation.py`, afin qu'il ne soit pas réécrit à chaque écran. Une alerte est contestée lorsque `client_response` vaut `contestee`, et reste à traiter tant que son statut est `EN_ATTENTE` ou `EN_COURS`.
+
+| Point | Fichier | Comportement |
+|---|---|---|
+| 1.a | `dashboard/utils/workload.py` | La file prioritaire de l'analyste trie d'abord sur la contestation, puis sur le score et le montant : un dossier contesté passe en tête même avec un score faible. |
+| 1.b | `dashboard/utils/style.py` | La pastille « Notifications » compte les contestations ouvertes lorsqu'il y en a, sinon les alertes en attente. Les contestations sont listées en tête, en rouge. Le profil client n'est pas concerné. |
+| 1.c | `dashboard/pages/2_Alertes.py` | Une bascule « Contestées par le client » isole ces dossiers **quelle que soit l'assignation** ; les autres filtres sont neutralisés tant qu'elle est active. Une colonne « Client » et la réponse du client dans le détail complètent l'écran. |
+| 1.d | `src/db/database.py`, `src/api/main.py` | Au démarrage de l'API, hors production, une alerte ouverte du compte client de démonstration est assignée à l'analyste de démonstration si aucune ne l'est déjà. |
+
+Pour le point 1.d, les deux identifiants ne sont pas écrits en dur : ils sont lus dans le registre des utilisateurs (compte du profil `client`, nom du profil `analyst`). La méthode `assurer_dossier_demo` est idempotente. Elle choisit de préférence une alerte encore ouverte, au score le plus élevé ; elle ne rouvre une alerte close que s'il n'en existe aucune autre.
+
+Le parcours complet est désormais démontrable : le client conteste depuis « Mes alertes », l'écriture aboutit (19.1), et l'analyste voit le dossier en tête de son plan de charge, dans sa pastille de notifications et sous la bascule de la page Alertes.
+
+### 19.3 Renouvellement du jeton d'accès
+
+Le jeton d'accès expire après 15 minutes. Passé ce délai, le dashboard tombait en erreur et le front React perdait sa session. Le jeton de rafraîchissement et sa rotation fonctionnaient déjà (section 14.3) ; il manquait l'interception du code 401.
+
+**Dashboard.** La remise de session de React vers Streamlit (`/api/auth/handoff/consume`) ne transmettait que le jeton d'accès. Elle transmet désormais aussi un jeton de rafraîchissement. Toutes les lectures et écritures de `data_provider` passent par `_avec_renouvellement` : sur un 401, la fonction appelle `POST /api/auth/refresh`, enregistre les deux nouveaux jetons et rejoue la requête **une seule fois**. Si le renouvellement échoue, l'utilisateur est déconnecté avec un message explicite plutôt que de voir une trace d'erreur.
+
+**Front React.** La fonction `request()` de `frontend/src/api/client.js` applique la même règle. Plusieurs requêtes qui reçoivent un 401 en même temps partagent un seul échange de renouvellement. Sans cette précaution, la rotation invaliderait le jeton de rafraîchissement dès le premier échange, et les suivants échoueraient. Ce comportement a été vérifié avec Node, en simulant les réponses de l'API.
+
+Le contournement `ACCESS_TOKEN_EXPIRE=120` proposé dans `TODO.md` n'a plus lieu d'être.
+
+### 19.4 Contrôle de qualité de l'échantillon
+
+L'incident de la section 15.5 (un modèle réentraîné ne produisant plus que deux scores distincts, découvert plusieurs jours plus tard) n'avait déclenché aucune alerte. Le module `src/controle_qualite.py` arrête désormais `src/rebuild_dashboard_sample.py` **avant l'écriture** du fichier si l'échantillon :
+
+- compte moins de 100 scores distincts (seuil réglable par `--min-scores`) ;
+- ne contient pas les trois niveaux de risque ;
+- n'a pas toutes les colonnes attendues par le dashboard.
+
+Tous les défauts sont relevés en une seule fois. Sur le cas réel de la section 15.5, le message obtenu est le suivant :
+
+```
+Echantillon refuse, rien n'a ete ecrit :
+  - 2 score(s) distinct(s) seulement (minimum 100) : 0.450, 0.550 ...
+  - niveau(x) de risque absent(s) : ELEVE
+```
+
+### 19.5 Intégration continue
+
+Le fichier `.github/workflows/tests.yml` lance `python3 -m pytest tests/` à chaque `push` et à chaque *pull request*, sous Python 3.12. Les tests d'API se mettent d'eux-mêmes en `skip` en l'absence de serveur : le workflow n'a besoin d'aucun service. Les trois nouveaux fichiers de tests ne dépendent ni du serveur ni des données. Ils s'exécutent donc réellement en intégration continue, contrairement à une partie de la suite existante.
+
+La première exécution locale a révélé deux obstacles qui auraient rendu le workflow inutilisable :
+
+- **cinq tests de `test_dashboard_rbac.py` échouaient sans API**, déjà sur `main` : ils affichent des écrans qui chargent des données, et l'erreur de connexion faisait échouer le test au lieu de l'ignorer. Un workflow toujours rouge n'aurait rien signalé. Une fixture `api_requise` (dans `tests/conftest.py`) les met désormais en `skip` lorsque l'API est absente. Les tests de refus d'accès, eux, n'ont pas besoin de l'API puisque le contrôle a lieu avant tout chargement : ils restent exécutés ;
+- **`requirements.txt` contient un conflit de versions** : `node2vec` exige `numpy<2`, tandis que les versions récentes de `pyarrow`, indispensable à la lecture des fichiers parquet, exigent `numpy>=2`. Selon l'ordre de résolution, l'environnement obtenu ne lit pas le parquet. Ce point n'est pas tranché ici : `node2vec` ne sert qu'au calcul hors ligne des variables de graphe, mais retirer la dépendance relève d'un choix sur le pipeline.
+
+### 19.6 Tests ajoutés
+
+| Fichier | Portée | Tests |
+|---|---|---|
+| `tests/test_contestation.py` | Reconnaissance d'une contestation, ordre de la file prioritaire, dossier de démonstration (choix, idempotence, cas limites) | 9 |
+| `tests/test_controle_qualite.py` | Échantillon sain accepté ; scores dégénérés, niveau absent et colonnes manquantes refusés | 5 |
+| `tests/test_renouvellement_jeton.py` | Rejeu unique après un 401, déconnexion si le renouvellement échoue, absence de boucle, en-tête CSRF des écritures | 8 |
+| `tests/test_api_rbac.py` | Remise de session renouvelable (et rotation effective), écriture du dashboard acceptée par l'intergiciel CSRF | +2 |
+
+La suite passe ainsi de 86 à **110 tests**. Résultats :
+
+| Environnement | Réussis | Ignorés | Échecs |
+|---|---|---|---|
+| Sans API (cas de l'intégration continue) | 70 | 40 | 0 |
+| API démarrée sur des données factices | 107 | 0 | 3 |
+
+Les trois échecs du second cas tiennent aux données factices et non au code : l'absence de modèle entraîné rend `/model/info` indisponible (503, deux tests), et la première alerte de l'échantillon factice appartient au client de démonstration, ce qu'exclut l'hypothèse du test `test_alerte_d_un_tiers_invisible_au_client`. Dans ce même environnement, le démarrage de l'API a bien rattaché à `A.Benali` l'alerte ouverte la plus risquée du compte `C803116137`.
+
+Deux vérifications restent à mener à la main sur l'environnement complet : le parcours de contestation dans le navigateur, et une session prolongée au-delà de 20 minutes.

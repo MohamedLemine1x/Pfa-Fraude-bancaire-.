@@ -1,0 +1,36 @@
+# Execute la suite de tests a chaque push et sur chaque pull request.
+#
+# Aucun service n'est demarre : les tests qui interrogent l'API ou Streamlit se
+# mettent d'eux-memes en "skip" quand le serveur ne repond pas. Aucun secret
+# n'est requis non plus : l'application genere ses cles et les mots de passe
+# d'amorcage dans un .env local au runner (src/api/security.py, user_store.py).
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            dashboard/requirements.txt
+
+      - name: Installer les dependances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r dashboard/requirements.txt pytest
+
+      - name: Lancer les tests
+        # -ra : le resume liste les tests ignores et leur motif, pour qu'un
+        # skip massif (API absente) reste visible plutot que silencieux.
+        run: python3 -m pytest tests/ -ra

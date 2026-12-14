@@ -91,9 +91,7 @@ STATUS_LABEL = {"EN_ATTENTE": "En attente", "EN_COURS": "En cours",
                 "CONFIRME": "Confirmée", "FAUX_POSITIF": "Faux positif"}
 
 df = get_transactions()
-al = st.session_state.get("alerts")
-if al is None:
-    al = get_alerts()
+al = get_alerts()
 
 
 def eur(x):
