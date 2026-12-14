@@ -1,0 +1,54 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* Design system FraudScore — repris tel quel du dashboard Streamlit.
+   Source de verite unique : toute couleur du front vient d'ici. */
+
+:root {
+    --gold:          #c9a84c;
+    --gold-light:    #f5edda;
+    --gold-bg:       #fdf8ef;
+    --gold-dark:     #b8942e;
+    --gold-darker:   #9a7a1c;
+    --gold-gradient: linear-gradient(135deg, #d4b050 0%, #b8942e 55%, #9a7a1c 100%);
+
+    --bg:            #f5f0e8;
+    --sidebar-bg:    #ece7de;
+    --card-bg:       #ffffff;
+    --border:        #e5dfd4;
+    --border-strong: #ddd7cc;
+
+    --text-primary:   #1a1a1a;
+    --text-secondary: #6b6560;
+    --text-muted:     #9a938b;
+
+    --danger:  #c53030;
+    --success: #48bb78;
+    --purple:  #805ad5;
+
+    --radius-sm: 10px;
+    --radius:    12px;
+    --radius-lg: 14px;
+
+    --shadow-card: 0 1px 4px rgba(0, 0, 0, 0.02);
+    --shadow-gold: 0 4px 12px rgba(201, 168, 76, 0.35),
+                   inset 0 1px 0 rgba(255, 255, 255, 0.3);
+
+    --sidebar-width: 260px;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text-primary);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Niveaux de risque — memes couleurs que la sidebar Streamlit */
+.risk-ELEVE  { color: var(--danger); }
+.risk-MODERE { color: var(--gold-dark); }
+.risk-FAIBLE { color: var(--success); }

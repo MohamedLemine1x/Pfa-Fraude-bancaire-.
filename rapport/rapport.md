@@ -1,0 +1,2492 @@
+# Rapport d'implémentation — Phase 2
+## FraudScore : Plateforme intelligente de détection de fraudes bancaires
+### PFA 5IIR — 2026
+
+**Auteurs** : Mohamed Lemine Ould Cheikh El Moustaphe, Aymen Nadir  
+**Encadrante** : Prof. Houda Orchi  
+**Date** : Décembre 2026
+
+---
+
+## Table des matières
+
+1. [Introduction](#1-introduction)
+2. [Architecture générale](#2-architecture-générale)
+3. [Design System et interface utilisateur](#3-design-system-et-interface-utilisateur)
+4. [Dashboard — Page principale](#4-dashboard--page-principale)
+5. [Pages fonctionnelles](#5-pages-fonctionnelles)
+6. [Responsive design](#6-responsive-design)
+7. [Sécurité — Recommandations Cloudflare](#7-sécurité--recommandations-cloudflare)
+8. [API FastAPI sécurisée](#8-api-fastapi-sécurisée)
+9. [Pipeline ML](#9-pipeline-ml)
+10. [Structure du projet](#10-structure-du-projet)
+11. [Technologies utilisées](#11-technologies-utilisées)
+12. [Contrôle d'accès par rôle](#12-contrôle-daccès-par-rôle)
+13. [Migration vers React](#13-migration-vers-react)
+14. [Corrections de sécurité post-audit](#14-corrections-de-sécurité-post-audit)
+15. [Analyse critique du modèle](#15-analyse-critique-du-modèle)
+16. [Suite de tests et mise en service](#16-suite-de-tests-et-mise-en-service)
+17. [Synthèse — architecture et sécurité](#17-synthèse--architecture-et-sécurité)
+18. [Conclusion](#18-conclusion)
+
+---
+
+## 1. Introduction
+
+Ce rapport documente l'ensemble des implémentations réalisées dans la Phase 2 du projet FraudScore. La Phase 1 avait posé les bases conceptuelles (analyse du dataset PaySim, choix des algorithmes, architecture cible). La Phase 2 concrétise ces choix à travers :
+
+- Un **dashboard interactif** Streamlit avec un design system professionnel
+- Un **pipeline ML complet** (prétraitement, entraînement, évaluation, explicabilité)
+- Une **API REST sécurisée** FastAPI avec authentification JWT
+- Une **couche de sécurité** conforme aux recommandations Cloudflare
+- Un **design responsive** adapté aux différentes tailles d'écran
+
+Le projet a été renommé de FraudGuard à **FraudScore** pour mieux refléter la dimension scoring/notation du système.
+
+---
+
+## 2. Architecture générale
+
+```
+FraudScore/
+├── frontend/                   # React (Vite) — authentification
+│   └── src/
+│       ├── components/Login.jsx, Logo.jsx, Layout.jsx
+│       ├── pages/              # Écrans portés, non routés (section 13.6)
+│       ├── api/client.js       # CSRF double-submit + JWT
+│       └── styles/tokens.css   # Design system en variables CSS
+├── dashboard/                  # Streamlit — les écrans d'analyse
+│   ├── app.py                  # Accueil, adapté au rôle
+│   ├── pages/                  # 8 sous-pages
+│   │   ├── 1_Transactions.py … 5_Explainability.py   # analyse
+│   │   ├── 6_Supervision.py    # administration (5 onglets)
+│   │   └── 7_Mes_Operations.py, 8_Mes_Alertes.py     # espace client
+│   └── utils/
+│       ├── auth.py             # Session, remise React → Streamlit
+│       ├── data_provider.py    # Client de l'API (123 lignes)
+│       ├── client_space.py     # Vues du rôle client
+│       ├── workload.py         # Plan de charge de l'analyste
+│       └── style.py            # Design system (868 lignes)
+├── src/                        # Backend, sécurité et ML
+│   ├── api/
+│   │   ├── main.py             # FastAPI (763 lignes)
+│   │   ├── security.py         # Jetons, sessions, verrouillages (682 lignes)
+│   │   ├── authz.py            # **Source unique des règles d'accès**
+│   │   └── schemas.py, fraud_service.py
+│   ├── db/
+│   │   ├── database.py         # Alertes (SQLite)
+│   │   ├── session_store.py    # Sessions persistées, identifiants hachés
+│   │   └── security_store.py   # Verrouillages, révocations, audit
+│   ├── models/, preprocessing/, graph/
+│   ├── retrain_without_leak.py # Réentraînement sans la famille fuitée
+│   ├── audit_leakage.py        # Audit du pouvoir discriminant
+│   ├── compare_algorithms.py   # Comparaison d'algorithmes
+│   ├── gnn_prototype.py        # Prototype GraphSAGE
+│   └── rebuild_dashboard_sample.py
+├── tests/                      # 71 tests (pytest)
+├── models/, data/
+└── requirements.txt
+```
+
+**Volume de code** : environ **9 400 lignes Python** (dashboard, API, ML, tests) et
+**1 000 lignes** pour le front React.
+
+### 2.1 Chaîne d'exécution
+
+```
+Navigateur ──> React (5173)          authentification
+                 │  jeton de remise à usage unique
+                 ▼
+           Streamlit (8501)          les 8 écrans
+                 │  jeton JWT porté à chaque appel
+                 ▼
+            FastAPI (8010)           autorisation + données
+                 │
+                 ▼
+     SQLite (alerts.db, security.db) + parquet + modèle
+```
+
+Le dashboard **ne lit plus aucune donnée directement** : tout transite par l'API, qui
+applique les règles de `src/api/authz.py` (sections 14.9 et 14.12).
+
+---
+
+## 3. Design System et interface utilisateur
+
+### 3.1 Palette de couleurs — Warm Beige/Gold
+
+Le design system est centralisé dans `dashboard/utils/style.py` et utilise une palette chaleureuse beige/or inspirée de dashboards de référence professionnels.
+
+| Token CSS | Valeur | Usage |
+|-----------|--------|-------|
+| `GOLD` | `#c9a84c` | Couleur primaire, accents, navigation active |
+| `GOLD_LIGHT` | `#f5edda` | Cellules heatmap faible intensité |
+| `GOLD_BG` | `#fdf8ef` | Fond des KPI ambre, badges modérés |
+| `BG` | `#f5f0e8` | Arrière-plan principal |
+| `CARD_BG` | `#ffffff` | Fond des cartes |
+| `BORDER` | `#e5dfd4` | Bordures de cartes et tables |
+| `TEXT_PRIMARY` | `#1a1a1a` | Texte principal |
+| `TEXT_SECONDARY` | `#6b6560` | Texte secondaire |
+| `TEXT_MUTED` | `#9a938b` | Texte atténué, labels |
+| Rouge alerte | `#c53030` | Fraudes, risque élevé |
+| Vert succès | `#48bb78` | Risque faible, confirmations |
+
+### 3.2 Configuration Streamlit (`.streamlit/config.toml`)
+
+```toml
+[theme]
+base = "light"
+primaryColor = "#c9a84c"        # Gold — widgets natifs (sliders, selectbox, etc.)
+backgroundColor = "#f5f0e8"      # Beige chaud
+secondaryBackgroundColor = "#ece7de"  # Sidebar
+textColor = "#1a1a1a"
+
+[client]
+showSidebarNavigation = false    # Navigation custom via style.py
+toolbarMode = "minimal"
+```
+
+La propriété `primaryColor` contrôle la couleur de tous les widgets natifs Streamlit (filtres, multiselect, toggles, sliders), assurant une cohérence totale avec le design system.
+
+### 3.3 Composants CSS implémentés
+
+Le fichier `style.py` exporte une constante `GLOBAL_CSS` injectée via `st.markdown(GLOBAL_CSS, unsafe_allow_html=True)` sur chaque page. Les composants suivants sont définis :
+
+| Composant | Classe CSS | Description |
+|-----------|-----------|-------------|
+| **KPI Sparkline** | `.kpi-ref` | Carte avec icône circulaire, valeur 36px bold, sparkline SVG, delta avec flèche |
+| **KPI classique** | `.kpi-card` | Carte colorée avec label, valeur, delta (variantes : pink, blue, amber, green, purple) |
+| **Heatmap** | `.hm-table` | Table avec `border-collapse:separate; border-spacing:3px` pour cellules arrondies, gradient gold |
+| **Barres horizontales** | `.hbar-wrap` | Label (110px) + track + valeur, style compact |
+| **Matrice colorée** | `.matrix-table` | Cellules good/warn/bad/neutral avec fond coloré |
+| **Table de données** | `.fr-table` | Table responsive avec header sticky, hover row |
+| **Navigation pill** | `.sb-brand`, `.sb-section` | Logo gradient, profil utilisateur, sections avec séparateur |
+| **Badges** | `.badge-eleve/modere/faible` | Pills colorées par niveau de risque |
+| **Chat** | `.msg-row`, `.msg-bubble` | Bulles de chat avec avatars gradient |
+| **Card headers** | `.card-head` | Titre + sous-titre italique + tag droit |
+| **Info circle** | `.info-circle` | Icône fixée en bas à gauche |
+| **Toolbar** | `.tb-btn`, `.tb-info` | Boutons toggle et icônes d'info |
+
+### 3.4 Navigation sidebar
+
+La fonction `sidebar_nav()` dans `style.py` génère dynamiquement :
+
+1. **Logo FraudScore** — SVG shield avec gradient `#d4b050 → #9a7a1c`
+2. **Profil utilisateur** — Avatar avec indicateur en ligne (vert), nom, rôle, badge ADMIN
+3. **Liens de navigation** — pages filtrées selon le rôle (7 pour l'administrateur, 6 pour l'analyste, 3 pour le client), icônes Material, pilule dorée active (`background: #c9a84c; color: #fff`)
+4. **Badge d'alertes** — Compteur rouge sur le lien "Alertes" via `::after` pseudo-élément
+5. **Aperçu live** — 3 barres de progression (transactions, fraudes, alertes en attente)
+6. **Footer** — Version et année
+
+La détection de la page active utilise `inspect.stack()` pour identifier le fichier appelant et applique le style actif via un sélecteur CSS `a[href="..."]`.
+
+### 3.5 Plotly chart theme
+
+La fonction `cl(**overrides)` fournit un layout Plotly cohérent :
+
+```python
+colorway = ["#c9a84c", "#1a1a1a", "#9a938b", "#c53030", "#48bb78", "#805ad5"]
+plot_bgcolor = "#ffffff"
+gridcolor = "#f2ede5"
+hoverlabel = dict(bgcolor="white", bordercolor="#e5dfd4")
+```
+
+---
+
+## 4. Dashboard — Page principale
+
+**Fichier** : `dashboard/app.py` (383 lignes)
+
+### 4.1 KPI Cards avec sparklines
+
+4 cartes en ligne, chacune contenant :
+
+- **Icône SVG circulaire** (alerte, clipboard, bell, euro)
+- **Valeur principale** en 36px bold
+- **Sparkline SVG** générée dynamiquement depuis un tableau numpy (31 bins temporels)
+- **Delta** avec flèche directionnelle (up/down/flat)
+
+La fonction `spark_svg(data, color, w, h)` génère un SVG inline avec un polygone rempli (opacity 0.10) et une polyline pour la courbe.
+
+### 4.2 Graphique d'évolution (trend chart)
+
+- **Type** : `go.Scatter` avec fill "tozeroy"
+- **Lissage** : Rolling mean (fenêtre 3, centrée)
+- **Ligne cible** : Moyenne en pointillés noirs
+- **Bullets** : Moyenne/jour, pic, score moyen
+
+### 4.3 Barres horizontales — Concentration de fraude
+
+Distribution de la fraude par type de transaction (`TRANSFER`, `CASH_OUT`, etc.) avec pourcentage de fraude par type et barres proportionnelles dorées.
+
+### 4.4 Heatmap temporelle
+
+Table HTML avec cellules arrondies (border-spacing: 3px) montrant le volume de transactions par semaine × tranche horaire (6 bins de 4h). Le gradient va de `#faf7f2` (faible) à `#c9a84c` (fort, fond doré avec texte blanc).
+
+### 4.5 Donut chart — Répartition par risque
+
+`go.Pie` avec `hole=0.6`, annotation centrale (total), légende custom HTML avec carrés colorés.
+
+### 4.6 Matrice des scores
+
+Table HTML `matrix-table` croisant type d'opération × niveau de risque. Les cellules `matrix-cell-bad` (risque élevé, score > 0.7) apparaissent en rouge plein (`background: #c53030; color: #fff`).
+
+### 4.7 Top 5 alertes + Table TOP 10
+
+- Mini-barres pour les 5 alertes les plus critiques
+- Table complète TOP 10 avec colonnes : ID, compte émetteur, type, montant, score (cellule colorée), statut (pill), barre de niveau
+
+---
+
+## 5. Pages fonctionnelles
+
+### 5.1 Transactions (`1_Transactions.py`)
+
+- **Filtres avancés** : multiselect type, risque, slider montant, recherche texte
+- **4 KPI** : nombre de transactions filtrées, fraudes, score moyen, montant total
+- **Histogramme** : distribution des scores ML par niveau de risque
+- **Box plot** : score ML par type de transaction
+- **DataTable interactive** : sélection single-row avec détail expandé (transaction, comptes, score)
+
+### 5.2 Alertes (`2_Alertes.py`)
+
+- **Gestion des alertes** : changement de statut, assignation d'analyste, commentaires
+- **Graphiques** : répartition par statut (donut), évolution temporelle (bar chart)
+- **Table interactive** avec badges de risque colorés
+
+### 5.3 Graphe transactionnel (`3_Graphe.py`)
+
+- **Visualisation NetworkX → Plotly** : graphe interactif des transactions suspectes
+- **Inspecteur de compte** : analyse des flux entrants/sortants d'un compte
+- **Détection de patterns** : cycles, fan-out, fan-in, comptes mules
+- **Couleurs de risque** : `ELEVE=#c53030`, `MODERE=#c9a84c`, `FAIBLE=#9a938b`
+
+### 5.4 Assistant interactif (`4_Assistant.py`)
+
+- **Interface chat** avec bulles stylisées (gradient doré pour utilisateur, blanc pour bot)
+- **Modes d'analyse** : Général, Alerte spécifique, Compte
+- **Réponses contextuelles** : statistiques, risques, patterns, recommandations
+- **En-tête** : "FraudScore — Analyse interactive" avec indicateur d'activité
+
+### 5.5 Explicabilité (`5_Explainability.py`)
+
+- **SHAP analysis** : feature importance globale et locale (waterfall)
+- **Cross-validation** : courbes AUC-PR, AUC-ROC, F1 par fold
+- **Comparaison des modèles** : XGBoost (`#c9a84c`), LightGBM (`#1a1a1a`), Random Forest (`#9a938b`), Stacking (`#805ad5`)
+- **Interprétation par transaction** : explication des décisions du modèle
+
+---
+
+## 6. Responsive design
+
+**Fichier** : `dashboard/utils/style.py` — section `@media` queries
+
+4 breakpoints implémentés pour une adaptation fluide :
+
+| Breakpoint | Cible | Adaptations clés |
+|------------|-------|-------------------|
+| **≤ 1200px** | Grand écran | Padding réduit, KPI value 28px, labels compacts |
+| **≤ 992px** | Tablette | KPI 2/ligne (`flex: 1 1 calc(50% - 8px)`), sidebar 220px, tables scrollables horizontalement |
+| **≤ 768px** | Petite tablette | Tout en colonne unique, stat-row empilé verticalement, sidebar max 80vw |
+| **≤ 480px** | Téléphone | Layout minimal, KPI value 20px, tables très compactes (min-width + scroll) |
+
+### Points techniques notables :
+
+- **Columns Streamlit** : `[data-testid="stHorizontalBlock"]` avec `flex-wrap: wrap !important` pour le stacking
+- **Tables larges** : `overflow-x: auto; -webkit-overflow-scrolling: touch` avec `min-width` pour préserver la lisibilité
+- **Scrollbar custom** : scrollbar dorée discrète (6px, `#ddd7cc`) via `::-webkit-scrollbar`
+- **Sidebar adaptative** : collapse automatique sur mobile, max `80vw` quand ouverte
+
+---
+
+### 6.3 Filtres : un filtre vide ne doit pas tout masquer
+
+La page Transactions affichait « Aucune transaction ne correspond à ces filtres » avec
+les compteurs à zéro, alors que les 5 000 transactions étaient bien chargées. Les
+sélecteurs **Type** et **Risque** étaient simplement vides — `isin([])` ne retient aucune
+ligne.
+
+**La cause tient au fonctionnement de Streamlit** : l'état d'un widget est conservé d'une
+visite à l'autre dans la session du navigateur. Une sélection vidée une fois — par
+inadvertance, ou parce que les options étaient momentanément absentes lors d'un
+rechargement de données — le restait ensuite, et la page paraissait cassée alors que
+seules les cases avaient été décochées.
+
+Un filtre vide est désormais interprété comme **« aucune restriction »** plutôt que comme
+« ne rien afficher » :
+
+```python
+if not types_sel:
+    types_sel = TOUS_TYPES
+if not risks_sel:
+    risks_sel = TOUS_RISQUES
+```
+
+C'est aussi la convention la plus courante dans les interfaces d'analyse : décocher tout
+revient à ne pas filtrer. Le message d'absence de résultat ne mentionne plus le type ni
+le risque, qui ne peuvent plus en être la cause, et renvoie vers les deux seuls critères
+encore restrictifs — la plage de montant et la recherche de compte.
+
+**Vérification.** Les quatre combinaisons de sélections vides ou partielles appliquent
+bien le périmètre attendu. La page affiche 5 000 transactions à l'ouverture, et 77 après
+recherche du compte `C803116137`. Le pilotage du widget lui-même n'a pas pu être
+automatisé — le harnais de test ne parvient pas à retirer les étiquettes du sélecteur
+multiple —, la logique a donc été validée séparément.
+
+### 6.4 Logo
+
+Le logo initial — un bouclier portant une coche — était le symbole générique de tout
+produit de sécurité : il ne disait rien de la détection de fraude, ni du scoring, ni de la
+marque. Il a été remplacé par un dessin qui encode les deux moitiés du nom.
+
+**Construction.** Un arc de jauge ouvert en bas, terminé par un curseur circulaire, évoque
+le *score* de risque ; le `S` de la marque en occupe le centre. Le tracé est défini sur une
+grille 24 × 24, en traits (`stroke`) plutôt qu'en aplats, afin de rester lisible aux
+petites tailles.
+
+```html
+<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round">
+  <path d="M5.64 18.36A9 9 0 1 1 18.36 18.36" opacity=".5"/>   <!-- arc de jauge -->
+  <circle cx="18.36" cy="18.36" r="1.7" fill="#fff" stroke="none"/>  <!-- curseur -->
+  <path d="M15.1 8.6c0-1.5-1.4-2.3-3.1-2.3s-3.1.8-3.1 2.2c0 3 6.4 1.9 6.4 5
+           0 1.5-1.5 2.3-3.3 2.3s-3.2-.8-3.2-2.2" stroke-width="2.2"/>  <!-- S -->
+</svg>
+```
+
+**Déclinaisons.** Le logo est appliqué aux quatre emplacements de la marque : écran de
+connexion React, écran de redirection, écran de connexion Streamlit et barre latérale. Une
+variante sur fond or plein sert de favicon (`frontend/public/favicon.svg`), et l'onglet du
+navigateur porte désormais le titre « FraudScore ».
+
+**Lisibilité.** Le dessin a été contrôlé à 16, 32 et 64 px : l'arc et le `S` restent
+distincts à 16 px, taille à laquelle le bouclier précédent devenait illisible. Ce critère
+avait guidé le choix de cette piste plutôt qu'un motif de graphe de transactions, plus
+évocateur mais trop dense en favicon.
+
+### 6.5 Animation de la marque
+
+Le `S` de **FraudScore** est mis en valeur dans les deux applications : agrandi à 1,45 em,
+rempli d'un dégradé or appliqué au texte (`background-clip: text`), il entre en scène au
+chargement puis est balayé par un reflet toutes les 4,5 secondes.
+
+```css
+.auth-s {
+    background: linear-gradient(100deg, #b8942e, #d4b050, #fff4d2, #d4b050, #9a7a1c);
+    background-size: 280% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: s-entree 900ms cubic-bezier(.2,.9,.25,1.2) both,
+               s-reflet 4.5s ease-in-out 900ms infinite;
+}
+```
+
+L'animation est désactivée pour les utilisateurs ayant exprimé la préférence système
+`prefers-reduced-motion: reduce`, une animation en boucle pouvant gêner les personnes
+sensibles au mouvement.
+
+Vérification en navigateur : l'animation d'entrée est à l'état `finished` et le reflet à
+l'état `running` sur l'écran de connexion React (`40,5 px`), les deux animations étant
+également présentes sur la marque de la barre latérale Streamlit (`23,2 px`).
+
+---
+
+### 6.6 Repli de la barre latérale
+
+Le repli de la barre latérale laissait une bande vide de 260 px sur la gauche : la page
+paraissait déformée et la zone principale ne récupérait pas l'espace libéré.
+
+**Cause.** Le CSS imposait la largeur en toutes circonstances :
+
+```css
+section[data-testid="stSidebar"] { min-width: 260px !important; max-width: 260px !important; }
+```
+
+Au repli, Streamlit translate la barre hors de l'écran (`transform: translateX(-256px)`)
+mais ne modifie pas sa largeur. La déclaration `!important` empêchait donc la mise en page
+de reprendre les 260 px, qui restaient réservés à un élément devenu invisible.
+
+**Correction.** La largeur n'est plus imposée que dans l'état déployé, l'attribut
+`aria-expanded` servant de discriminant :
+
+```css
+section[data-testid="stSidebar"][aria-expanded="true"]  { min-width: 260px !important; max-width: 260px !important; }
+section[data-testid="stSidebar"][aria-expanded="false"] { min-width: 0 !important;     max-width: 0 !important; }
+```
+
+Les deux règles des points de rupture tablette et mobile présentaient le même défaut et
+ont été corrigées de la même manière.
+
+**Vérification** (navigateur réel, mesures en pixels) :
+
+| Largeur de fenêtre | Déployée | Repliée |
+|---|---|---|
+| 1440 px | barre 260, contenu 260 → 1180 | barre 0, contenu 0 → 1440 |
+| 1200 px | barre 260, contenu 260 → 940 | barre 0, contenu 0 → 1200 |
+| 900 px | barre 220, contenu 220 → 680 | barre 0, contenu 0 → 900 |
+
+---
+
+## 7. Sécurité — Recommandations Cloudflare
+
+**Fichier** : `src/api/security.py` (514 lignes)
+
+L'ensemble des recommandations de sécurité Cloudflare pour les applications web a été implémenté dans un module dédié. Voici les 17 mesures de sécurité actives. Les sections 7.18 a 7.21 presentent l'audit de verification de ces mesures, les ecarts constates, le perimetre reel couvert par le code et l'authentification du dashboard.
+
+### 7.1 Authentification JWT (JSON Web Tokens)
+
+```
+Algorithme : HS256
+Access token  : expiration 15 minutes
+Refresh token : expiration 24 heures
+```
+
+- **Double token** : access token court (15min) + refresh token long (24h)
+- **Rotation automatique** : à chaque refresh, l'ancien refresh token est révoqué
+- **Claims sécurisés** : `sub` (user ID), `role`, `type` (access/refresh), `jti` (unique ID), `iat`, `exp`
+- **Token revocation store** : ensemble en mémoire des JTI révoqués (Redis en production)
+
+### 7.2 Protection CSRF (Cross-Site Request Forgery)
+
+**Pattern** : Double-submit cookie
+
+1. Le serveur envoie un cookie `fraudscore_csrf` (`HttpOnly=false` pour lecture JS)
+2. Le client renvoie la valeur dans le header `X-CSRF-Token`
+3. Le middleware valide la correspondance via `hmac.compare_digest()` (timing-safe)
+4. Les méthodes sûres (`GET`, `HEAD`, `OPTIONS`) sont exemptées
+
+### 7.3 Rate Limiting (limitation de débit)
+
+```
+Limite    : 100 requêtes / 60 secondes (par IP)
+Algorithme : Sliding window
+```
+
+- **Par IP** : détection via `CF-Connecting-IP` → `X-Forwarded-For` → `request.client.host`
+- **Headers de réponse** : `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`
+- **Réponse 429** : `Too Many Requests` avec header `Retry-After: 60`
+
+### 7.4 Protection contre la force brute
+
+```
+Tentatives max : 5
+Verrouillage   : 15 minutes (par IP)
+```
+
+- Compteur par IP des tentatives échouées dans une fenêtre glissante
+- Après 5 échecs : blocage total du login pendant 15 minutes
+- Réponse 429 avec `Retry-After` indiquant le temps restant
+- Reset automatique après login réussi
+
+### 7.5 Headers de sécurité HTTP
+
+8 headers injectés sur chaque réponse via `SecurityHeadersMiddleware` :
+
+| Header | Valeur | Protection |
+|--------|--------|------------|
+| `X-Content-Type-Options` | `nosniff` | Empêche le MIME sniffing |
+| `X-Frame-Options` | `DENY` | Empêche le clickjacking (iframe) |
+| `X-XSS-Protection` | `0` | Désactivé (CSP le remplace) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Limite les fuites de referrer |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()...` | Bloque les API sensibles |
+| `Cache-Control` | `no-store, no-cache, must-revalidate, private` | Pas de mise en cache de données sensibles |
+| `Pragma` | `no-cache` | Compatibilité HTTP/1.0 |
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; frame-ancestors 'none'...` | Prévention XSS et injection |
+
+### 7.6 HSTS (HTTP Strict Transport Security)
+
+Activé en mode production :
+
+```
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+```
+
+Force le navigateur à n'utiliser que HTTPS pendant 1 an, avec inclusion de tous les sous-domaines et éligibilité à la preload list de Chrome/Firefox.
+
+### 7.7 Gestion des sessions
+
+```
+Idle timeout    : 30 minutes d'inactivité
+Absolute timeout : 8 heures maximum
+```
+
+- **Fingerprint** : hash SHA-256 de IP + User-Agent + Accept-Language
+- **Détection de hijacking** : si le User-Agent change en cours de session → destruction immédiate
+- **Nettoyage automatique** : `cleanup_expired_sessions()` au shutdown de l'API
+
+### 7.8 Hachage de mots de passe
+
+```
+Algorithme : bcrypt
+Rounds     : 12
+Librairie  : passlib avec auto-upgrade
+```
+
+Les mots de passe ne sont jamais stockés en clair. `passlib` gère automatiquement la migration vers des rounds plus élevés si nécessaire.
+
+### 7.9 Sanitisation des entrées
+
+Le module `sanitize_input()` détecte et bloque :
+
+- **XSS** : `<script>`, `javascript:`, `on*=` handlers, `<iframe>`, `<object>`
+- **SQL injection** : `UNION SELECT`, `DROP TABLE`, `INSERT INTO`, `DELETE FROM`
+- **Code execution** : `exec()`, `eval()`, `alert()`, `document.`
+- **Null bytes** : supprimés silencieusement
+- **Longueur** : tronqué à 500 caractères par défaut
+
+### 7.10 CORS restrictif
+
+Avant (vulnérable) :
+```python
+allow_origins=["*"]  # DANGEREUX : accepte toute origine
+```
+
+Après (sécurisé) :
+```python
+allow_origins=["http://localhost:8501", "http://localhost:8000"]
+allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"]
+```
+
+### 7.11 Trusted Host Middleware
+
+Whitelist des hôtes autorisés pour prévenir les attaques host header injection :
+
+```python
+allowed_hosts=["localhost", "127.0.0.1", "*.fraudscore.local"]
+```
+
+### 7.12 Cookies sécurisés
+
+| Cookie | HttpOnly | Secure | SameSite | Path | Max-Age |
+|--------|----------|--------|----------|------|---------|
+| `fraudscore_access` | ✅ | Prod only | Strict | `/` | 15min |
+| `fraudscore_refresh` | ✅ | Prod only | Strict | `/api/auth/refresh` | 24h |
+| `fraudscore_csrf` | ❌ (JS read) | Prod only | Strict | `/` | 1h |
+
+Le refresh token est scopé uniquement au path `/api/auth/refresh` pour limiter son exposition.
+
+### 7.13 Audit logging
+
+Chaque requête est loguée avec :
+
+```
+AUDIT | POST /predict | ip=192.168.1.1 | status=200 | 45.3ms | ua=Mozilla/5.0...
+```
+
+### 7.14 Contrôle d'accès basé sur les rôles (RBAC)
+
+```python
+@app.get("/api/admin/sessions")
+async def admin_sessions(user = Depends(require_role("admin"))):
+    ...
+```
+
+Deux rôles : `admin` (accès complet) et `analyst` (opérations standard).
+
+### 7.15 Désactivation des docs en production
+
+```python
+docs_url="/docs" if not IS_PRODUCTION else None
+redoc_url="/redoc" if not IS_PRODUCTION else None
+openapi_url="/openapi.json" if not IS_PRODUCTION else None
+```
+
+Les endpoints Swagger/ReDoc sont masqués en production pour réduire la surface d'attaque.
+
+### 7.16 Request fingerprinting
+
+```python
+def request_fingerprint(request):
+    raw = f"{ip}:{user_agent}:{accept_language}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:24]
+```
+
+Chaque réponse inclut un `X-Request-ID` pour le traçage et la détection d'anomalies.
+
+### 7.17 Configuration par variables d'environnement
+
+Aucun secret n'est hardcodé. Toutes les valeurs sensibles proviennent de l'environnement :
+
+| Variable | Défaut | Description |
+|----------|--------|-------------|
+| `FRAUDGUARD_SECRET_KEY` | Généré aléatoirement | Clé de signature JWT access |
+| `FRAUDGUARD_REFRESH_SECRET` | Généré aléatoirement | Clé de signature JWT refresh |
+| `FRAUDGUARD_ENV` | `development` | Mode d'exécution |
+| `ALLOWED_ORIGINS` | `localhost:8501,8000` | Origins CORS |
+| `MAX_LOGIN_ATTEMPTS` | `5` | Tentatives avant lockout |
+| `RATE_LIMIT_REQUESTS` | `100` | Requêtes max par fenêtre |
+| `SESSION_IDLE_TIMEOUT` | `1800` | Timeout inactivité (30min) |
+
+### 7.18 Audit de conformite — verification empirique
+
+Les 17 mesures ci-dessus sont presentes dans le code. Pour verifier qu'elles sont
+reellement **actives a l'execution**, un audit en deux volets a ete mene :
+
+**Volet 1 — tests unitaires des primitives** : 62 assertions executees directement
+contre les fonctions de `src/api/security.py` (bcrypt, JWT, sessions, CSRF, rate
+limit, lockout, sanitisation, schemas Pydantic).
+
+**Volet 2 — tests boite noire sur l'API** : instance `uvicorn` lancee sur un port
+dedie (8010 en mode `development`, 8011 avec `FRAUDGUARD_ENV=production`), puis
+31 requetes `curl` / `requests` verifiant les reponses HTTP reelles.
+
+#### Tableau de conformite
+
+| Mesure Cloudflare | Implementation dans FraudScore | Fichier:ligne | Statut verifie | Preuve |
+|---|---|---|---|---|
+| Hachage des mots de passe | bcrypt, cost 12, via passlib | `security.py:68-80` | **Conforme** | Deux appels a `hash_password()` sur le meme mot de passe donnent deux hashs distincts prefixes `$2b$12$` ; `verify_password()` accepte le bon mot de passe et refuse le mauvais |
+| Jetons d'acces courts | JWT HS256, `exp` a 15 min | `security.py:98-125` | **Conforme** | Un jeton forge avec `expires_delta=-10s` est refuse : `401 Invalid token: Signature has expired` |
+| Integrite des jetons | Verification de signature HS256 | `security.py:116` | **Conforme** | Jeton dont les 3 derniers caracteres sont modifies -> `401 Signature verification failed` ; `curl -H "Authorization: Bearer not.a.jwt" /stats` -> `401` |
+| Separation access / refresh | Deux secrets distincts + claim `type` | `security.py:42-43, 117, 131` | **Conforme** | `curl -H "Authorization: Bearer <refresh_token>" /stats` -> `401` ; `decode_refresh_token(access_token)` -> `401` |
+| Revocation de jetons | Store de `jti` revoques | `security.py:141-150` | **Partiel** | `revoke_token(jti)` puis `is_token_revoked(jti)` -> `True`, mais seul `get_current_user()` consulte le store (voir ecart E-2 et E-3) |
+| Rotation du refresh token | Ancien `jti` revoque a chaque refresh | `main.py:330-338` | **Non effectif** | Le meme refresh token rejoue deux fois de suite renvoie `200` les deux fois : `decode_refresh_token()` ne consulte jamais `is_token_revoked()` (ecart E-2) |
+| Sessions avec timeout d'inactivite | `last_activity` + 30 min | `security.py:182-185` | **Conforme** | `last_activity` recule de 1801 s -> `validate_session()` renvoie `None` et purge la session |
+| Sessions avec timeout absolu | `created_at` + 8 h | `security.py:187-190` | **Conforme** | `created_at` recule de 28801 s -> `validate_session()` renvoie `None` |
+| Detection de detournement de session | Comparaison du hash du User-Agent | `security.py:192-196` | **Conforme** | Meme `session_id` avec un autre User-Agent -> `None` + session detruite cote serveur |
+| Protection CSRF | Double-submit cookie, `hmac.compare_digest` | `security.py:243-253`, `main.py:134-148` | **Conforme** | `POST /api/auth/login` sans en-tete -> `403 CSRF token missing or invalid` ; avec un `X-CSRF-Token` ne correspondant pas au cookie -> `403` ; avec cookie et en-tete concordants -> `200` ; `GET` exempte |
+| Rate limiting par IP | Fenetre glissante 100 req / 60 s | `security.py:270-282`, `main.py:106-126` | **Conforme** | 100 appels successifs a `check_rate_limit()` acceptes, le 101e refuse ; en HTTP, la 429 arrive une fois le quota de la fenetre consomme, avec `Retry-After: 60` |
+| En-tetes de quota | `X-RateLimit-Limit/Remaining/Reset` | `security.py:285-296` | **Partiel** | Les trois en-tetes sont bien renvoyes sur chaque reponse (`X-RateLimit-Remaining` decroit a chaque appel), mais `X-RateLimit-Reset` vaut l'instant courant et non la fin de fenetre (ecart E-4) |
+| Verrouillage anti-force brute | 5 echecs / 15 min par IP | `security.py:303-325`, `main.py:271-278` | **Conforme** | 6 `POST /api/auth/login` avec un mauvais mot de passe : les 5 premiers renvoient `401`, le 6e `429 Account locked. Retry in 899 seconds.` ; apres vieillissement de la fenetre, `is_login_locked()` repasse a `False` |
+| En-tetes de securite HTTP | 8 en-tetes injectes par middleware | `security.py:332-354`, `main.py:84-98` | **Conforme** | `curl -D - /health` renvoie effectivement `x-content-type-options`, `x-frame-options`, `x-xss-protection`, `referrer-policy`, `permissions-policy`, `cache-control`, `pragma` et `content-security-policy` — y compris sur une reponse `429` |
+| HSTS | `max-age=31536000; includeSubDomains; preload` | `security.py:356`, `main.py:93-94` | **Conforme** | Absent en `development` ; present avec `FRAUDGUARD_ENV=production` |
+| CSP | `default-src 'self'`, `frame-ancestors 'none'` | `security.py:343-353` | **Partiel** | En-tete bien renvoye, mais `style-src` autorise `'unsafe-inline'` (ecart E-5) |
+| CORS restrictif | Liste blanche d'origines | `main.py:241-249` | **Conforme** | Preflight depuis `https://evil.com` -> aucune en-tete `access-control-allow-origin` ; depuis `http://localhost:8501` -> `access-control-allow-origin: http://localhost:8501` |
+| Protection Host header | `TrustedHostMiddleware` | `main.py:251-254` | **Non effectif** | `curl -H "Host: evil.com"` renvoie bien `400`, mais la configuration livree fait echouer **toutes** les requetes en `500` (anomalie bloquante A-1) |
+| Cookies securises | `HttpOnly`, `Secure`, `SameSite=Strict`, path scope | `security.py:478-502` | **Conforme** | `Set-Cookie` observes : `fraudguard_access` et `fraudguard_refresh` en `HttpOnly; SameSite=strict`, le refresh limite a `Path=/api/auth/refresh` ; le flag `Secure` apparait bien en mode production |
+| Authentification obligatoire | `Depends(get_current_user)` | `main.py:390-522` | **Conforme** | `GET /stats` sans en-tete `Authorization` -> `401 Missing authentication token` ; avec un access token valide -> `200` |
+| RBAC | `require_role("admin")` | `security.py:463-471`, `main.py:530-563` | **Conforme** | `GET /api/admin/sessions` avec le jeton `analyst` -> `403 Role 'analyst' not authorized` ; avec le jeton `admin` -> `200` |
+| Sanitisation des entrees | Liste noire d'expressions regulieres | `security.py:363-388` | **Partiel** | 11 charges XSS et SQLi bloquees en `400` (y compris via l'API : `GET /alerts?risk_level=<script>alert(1)</script>` -> `400`), mais plusieurs injections classiques passent (ecart E-6) |
+| Validation des entrees d'authentification | Schema Pydantic + regex | `security.py:395-404` | **Conforme** | Les 4 cas testes (utilisateur trop court, avec espace, mot de passe < 8 caracteres, utilisateur contenant `'--`) sont rejetes avant d'atteindre le handler |
+| Reduction de la surface d'attaque | Docs desactivees en production | `main.py:234-236` | **Conforme** | `/docs` et `/openapi.json` -> `404` avec `FRAUDGUARD_ENV=production`, `200` en `development` |
+| Journal d'audit | `AuditLogMiddleware` | `main.py:156-175` | **Conforme** | Chaque requete produit une ligne `AUDIT \| GET /health \| ip=127.0.0.1 \| status=200 \| 1.2ms \| ua=curl/8.x` dans le log serveur |
+| Identifiant de correlation | `X-Request-ID` | `security.py:509-514`, `main.py:96` | **Partiel** | En-tete present, mais c'est un hash du client (IP + UA + langue), donc identique pour toutes les requetes d'un meme client : utile comme empreinte, inutilisable comme identifiant de requete |
+| Secrets hors du code | Variables d'environnement | `security.py:42-61` | **Partiel** | Aucun secret en dur, mais le repli genere une cle aleatoire a chaque import (ecart E-1) |
+| WAF, anti-DDoS L3/L7, bot management, mTLS, Turnstile | — | — | **Hors perimetre code** | Mesures d'infrastructure, non implementables dans l'application (voir 7.20) |
+
+### 7.19 Ecarts constates
+
+L'audit a mis en evidence une anomalie bloquante et six ecarts. Ils sont
+documentes ici sans etre masques : un audit credible expose ses limites.
+
+**A-1 — `TrustedHostMiddleware` rend l'API totalement indisponible (bloquant).**
+Les motifs `"10.*"` et `"192.168.*"` de `main.py:253` sont invalides pour Starlette,
+qui n'accepte un joker qu'en tete de domaine (`*.exemple.com`). A la premiere
+requete, la construction de la pile de middlewares leve
+`AssertionError: Domain wildcard patterns must be like '*.example.com'` et **toute**
+requete renvoie `500`, y compris `/health`. Les tests du volet 2 n'ont pu etre menes
+qu'apres neutralisation en memoire de ces deux motifs, sans modification du fichier.
+Correctif : retirer `"10.*"` et `"192.168.*"` de la liste.
+
+**E-1 — Secrets JWT regeneres a chaque demarrage.** Sans `FRAUDGUARD_SECRET_KEY`
+ni `FRAUDGUARD_REFRESH_SECRET`, `security.py:42-43` retombe sur
+`secrets.token_urlsafe(64)`. Deux imports successifs du module produisent deux cles
+differentes (verifie) : tous les jetons emis sont invalides apres un redemarrage, et
+avec plusieurs workers `uvicorn` un jeton emis par un worker est rejete par les autres.
+
+**E-2 — La rotation du refresh token n'empeche pas le rejeu.** `main.py:330-332`
+appelle bien `revoke_token(old_jti)`, mais `decode_refresh_token()` ne consulte
+jamais `is_token_revoked()`. Preuve : le meme refresh token rejoue renvoie `200` et
+un nouveau couple de jetons. La rotation est donc declarative.
+
+**E-3 — La deconnexion ne revoque rien.** `POST /api/auth/logout` (`main.py:353-360`)
+se contente de supprimer les cookies. Preuve : apres un `logout` renvoyant `200`, le
+meme access token presente en `Authorization: Bearer` obtient `200` sur `/stats`. La
+session serveur n'est pas detruite non plus : `/api/admin/sessions` indique toujours
+3 sessions actives apres 3 connexions et 1 deconnexion. Correctif : revoquer le `jti`
+du jeton courant et appeler `destroy_session()`.
+
+**E-4 — `X-RateLimit-Reset` incorrect.** `security.py:291` calcule
+`int(cutoff + RATE_LIMIT_WINDOW)`, soit l'instant courant et non la fin de la fenetre.
+Un client qui respecte l'en-tete rejouera immediatement.
+
+**E-5 — CSP permissive sur les styles.** `style-src` autorise `'unsafe-inline'` et
+`fonts.googleapis.com`, ce qui reduit la protection contre l'injection de CSS. La
+directive `object-src 'none'` est par ailleurs absente.
+
+**E-6 — Sanitisation par liste noire contournable.** Les charges testees
+`' OR 1=1--`, `admin'--` et `1 or sleep(5)` traversent `sanitize_input()` sans
+declencher d'erreur. Le filtrage par expressions regulieres est une defense en
+profondeur, pas la protection principale : la securite effective contre l'injection
+SQL repose sur les requetes parametrees de `src/db/database.py`.
+
+**E-7 — Le filtre CSRF precede le compteur de debit.** Dans l'ordre
+`CSRF -> SecurityHeaders -> RateLimit`, une requete rejetee pour CSRF n'incremente
+jamais la fenetre glissante. Preuve : pendant qu'une IP est deja limitee (`429` sur
+`/health`), un `POST /api/auth/login` sans jeton CSRF renvoie `403` et non `429`. Un
+flot de requetes d'ecriture sans jeton CSRF n'est donc pas comptabilise.
+
+**Remarques secondaires.** Le verrouillage et le rate limiting sont indexes sur l'IP
+issue de `CF-Connecting-IP` puis `X-Forwarded-For` (`security.py:263-267`) :
+hors d'un reverse proxy de confiance, ces en-tetes sont falsifiables par le client et
+suffisent a reinitialiser les compteurs. Le verrouillage est par IP et non par compte,
+donc insensible a une attaque distribuee sur un seul identifiant. `validate_session()`
+n'est appele par aucun endpoint de l'API : les timeouts de session sont effectifs pour
+le dashboard (7.21) mais pas pour l'API, dont la duree de vie effective est celle du
+JWT. Enfin, les mots de passe par defaut sont en clair dans `security.py:424-435`.
+
+### 7.20 Limites et perimetre
+
+Le perimetre de ce travail est le **code applicatif**. Plusieurs recommandations
+Cloudflare relevent de l'infrastructure et ne peuvent pas etre implementees dans
+FastAPI ; elles sont hors perimetre et le rapport ne les revendique pas :
+
+| Mesure | Pourquoi hors perimetre code |
+|---|---|
+| WAF (regles OWASP managees) | Inspection en bordure de reseau, avant que la requete n'atteigne l'application |
+| Protection DDoS L3/L4 et L7 | Absorption volumetrique a l'echelle d'un reseau anycast ; un compteur en memoire dans le processus ne protege pas de la saturation de la bande passante |
+| Bot management / Turnstile | Necessite la telemetrie navigateur et la reputation d'IP de Cloudflare |
+| mTLS / Cloudflare Access (Zero Trust) | Terminaison TLS et verification de certificats client au niveau du proxy |
+| Terminaison TLS, HSTS reellement applique, rotation de certificats | HSTS n'a d'effet que derriere HTTPS : l'en-tete est emis, mais en developpement le transport reste en clair |
+| Geoblocage, listes de reputation IP | Donnees externes a l'application |
+
+**Consequences des stores en memoire.** Les sessions (`_sessions`), les jetons
+revoques (`_revoked_tokens`), les compteurs de debit (`_rate_store`), les tentatives
+de connexion (`_login_attempts`) et les comptes (`_USERS`) sont des structures Python
+en memoire de processus. En production cela implique quatre limites :
+
+1. **Pas de persistance** : un redemarrage vide les sessions, les revocations et les
+   verrouillages — un attaquant verrouille est libere par un simple redemarrage.
+2. **Pas de partage entre instances** : avec plusieurs workers ou replicas, chaque
+   processus possede ses propres compteurs. La limite reelle devient
+   `100 x nombre de workers`, et une session creee sur un worker est inconnue des autres.
+3. **Croissance non bornee** : `_rate_store` et `_login_attempts` sont des
+   `defaultdict` dont les cles (IP) ne sont jamais supprimees ; seules les valeurs sont
+   purgees. `_revoked_tokens` ne l'est jamais, meme apres l'expiration du jeton.
+4. **Pas de verrou** : les lectures-modifications-ecritures ne sont pas atomiques, ce
+   qui autorise de legers depassements de quota en concurrence.
+
+> **Depuis cet audit**, les sessions, les verrouillages, les jetons revoques et le
+> journal d'audit ont ete persistes en SQLite, avec purge des enregistrements perimes
+> et identifiants stockes haches (sections 14.6 et 14.9). Subsistent en memoire les
+> compteurs de debit (`_rate_store`) et le registre des comptes (`_USERS`). Redis
+> garderait son interet pour le partage entre plusieurs instances et l'expiration
+> native.
+
+### 7.21 Authentification du dashboard Streamlit
+
+**Fichier** : `dashboard/utils/auth.py`
+
+Le dashboard ne dispose d'aucune protection native : tout visiteur du port 8501
+accede aux pages. Un module d'authentification dedie a donc ete ajoute, qui
+**reutilise les primitives de `src/api/security.py`** plutot que de redefinir une
+logique de securite parallele — un seul magasin de comptes, un seul store de
+sessions, un seul compteur de force brute pour l'API et pour l'interface.
+
+**Conception**
+
+1. **Verrou par page.** Chaque page appelle `require_auth()` immediatement apres
+   `st.set_page_config()` et avant tout chargement de donnees : `dashboard/app.py:15`,
+   `1_Transactions.py:14`, `2_Alertes.py:14`, `3_Graphe.py:19`, `4_Assistant.py:20`,
+   `5_Explainability.py:18`. Streamlit permettant d'atteindre une page par URL directe,
+   le controle doit etre repete sur chaque page — un verrou place uniquement sur
+   `app.py` serait contournable.
+2. **Revalidation a chaque rerun.** `require_auth()` relit l'identifiant de session
+   dans `st.session_state` et le soumet a `validate_session()`, qui applique les memes
+   timeouts que l'API (inactivite 30 min, duree absolue 8 h) et la detection de
+   changement de User-Agent. Si la session est refusee, l'etat local est purge, un
+   message explicite est memorise et le formulaire de connexion remplace la page via
+   `st.stop()` — le script de la page n'est jamais execute.
+3. **Formulaire de connexion.** `login_form()` affiche un `st.form` centre aux
+   couleurs beige/or du design system, masque la barre laterale, et delegue a
+   `_handle_login()` : `sanitize_input()` sur l'identifiant, validation par la regex
+   `^[a-zA-Z0-9._-]{3,50}$`, puis verification du mot de passe par `verify_password()`
+   contre le hash bcrypt de `_USERS`. Le champ mot de passe est en `type="password"`
+   et aucun message ne distingue un utilisateur inconnu d'un mot de passe errone.
+4. **Force brute.** Chaque echec appelle `record_failed_login(ip)`. Des que
+   `is_login_locked(ip)` est vrai, le bouton de soumission est desactive et
+   `get_lockout_remaining()` affiche le temps restant. Un succes appelle
+   `clear_login_attempts(ip)`. Le compteur etant partage avec l'API, des tentatives
+   echouees sur le dashboard verrouillent aussi `POST /api/auth/login`.
+5. **Empreinte stable.** Streamlit ne garantit pas la presence de `st.context` a
+   chaque rerun. L'IP et le User-Agent sont donc resolus une seule fois puis memorises
+   dans `st.session_state` (`_fingerprint()`), afin que la valeur fournie a
+   `create_session()` soit identique a celle de tous les `validate_session()` suivants
+   et que la detection de detournement ne produise pas de faux positifs.
+6. **Deconnexion.** La barre laterale (`dashboard/utils/style.py:613-615`) affiche un
+   bouton « Se deconnecter » qui appelle `auth.logout()` : `destroy_session()` cote
+   serveur, purge des cles d'authentification de `st.session_state`, puis `st.rerun()`.
+   Le bloc de session affiche egalement l'heure de connexion et la derniere activite
+   via `current_user()` et `fmt_time()`.
+7. **Role.** Le role est conserve dans `st.session_state` et expose par
+   `current_user()`. Le cloisonnement fin par role, signale ici comme restant a faire,
+   a depuis ete implemente : voir la section 12.
+
+**Limites — etat a la redaction de cette section.** Trois d'entre elles ont depuis ete
+levees et sont conservees ici pour retracer la progression :
+
+| Limite initiale | Etat |
+|---|---|
+| Un redemarrage deconnecte tous les utilisateurs | **Corrige** : sessions persistees (14.6) |
+| Le partage du store suppose un processus unique | **Corrige** : magasin SQLite commun |
+| Le mot de passe est valide localement, hors API | **Corrige** : `POST /api/auth/login` (14.12) |
+
+Subsiste : `st.session_state` reste lie a l'onglet du navigateur, donc un rechargement
+de page ramene au formulaire tant que la restauration par jeton de rafraichissement
+n'est pas implementee (section 13.5).
+
+---
+
+## 8. API FastAPI sécurisée
+
+**Fichier** : `src/api/main.py` (563 lignes)
+
+### 8.1 Endpoints d'authentification
+
+| Méthode | Endpoint | Description | Auth requise |
+|---------|----------|-------------|--------------|
+| `POST` | `/api/auth/login` | Connexion (retourne access + refresh tokens) | ❌ |
+| `POST` | `/api/auth/refresh` | Renouvellement des tokens (rotation) | ❌ |
+| `POST` | `/api/auth/logout` | Déconnexion (supprime cookies) | ✅ |
+| `GET` | `/api/csrf-token` | Obtenir un token CSRF | ❌ |
+
+### 8.2 Endpoints protégés
+
+| Méthode | Endpoint | Description | Auth requise |
+|---------|----------|-------------|--------------|
+| `GET` | `/health` | État du serveur | ❌ |
+| `POST` | `/predict` | Scoring de transactions | ✅ |
+| `GET` | `/alerts` | Liste des alertes (filtres, pagination) | ✅ |
+| `GET` | `/alerts/{id}` | Détail d'une alerte | ✅ |
+| `PATCH` | `/alerts/{id}` | Mise à jour (statut, analyste, commentaire) | ✅ |
+| `GET` | `/model/info` | Informations sur le modèle | ✅ |
+| `GET` | `/stats` | Statistiques globales | ✅ |
+
+### 8.3 Endpoints administrateur
+
+| Méthode | Endpoint | Description | Rôle requis |
+|---------|----------|-------------|-------------|
+| `GET` | `/api/admin/sessions` | Sessions actives | admin |
+| `POST` | `/api/admin/cleanup-sessions` | Nettoyage sessions expirées | admin |
+| `GET` | `/api/admin/security-status` | État de sécurité (rate limits, lockouts, tokens révoqués) | admin |
+
+### 8.4 Stack de middlewares
+
+L'ordre d'exécution est critique (dernier ajouté = premier exécuté) :
+
+```
+Request → CSRF → SecurityHeaders → RateLimit → AuditLog → CORS → TrustedHost → Handler
+```
+
+1. **CSRFMiddleware** — Valide le double-submit cookie sur les méthodes d'écriture
+2. **SecurityHeadersMiddleware** — Injecte les 8 headers Cloudflare
+3. **RateLimitMiddleware** — Vérifie la limite par IP, retourne 429 si dépassée
+4. **AuditLogMiddleware** — Log chaque requête (méthode, path, IP, durée)
+5. **CORSMiddleware** — Vérifie l'origine de la requête
+6. **TrustedHostMiddleware** — Vérifie le header Host
+
+---
+
+## 9. Pipeline ML
+
+**Fichier** : `src/train_pipeline.py` + modules `src/models/`, `src/preprocessing/`, `src/graph/`
+
+### 9.1 Étapes du pipeline
+
+1. **Chargement** des données PaySim (CSV)
+2. **Feature engineering** : création de features dérivées (ratios, différences de soldes, indicateurs temporels)
+3. **Analyse de graphe** : construction du graphe transactionnel NetworkX, extraction de features node2vec
+4. **Splitting** : train/test stratifié sur la classe de fraude
+5. **Entraînement** : XGBoost, LightGBM, Random Forest
+6. **Stacking** : méta-modèle combinant les 3 classifieurs de base
+7. **Cross-validation** : évaluation K-fold avec métriques AUC-PR, AUC-ROC, F1
+8. **Sélection** : choix du meilleur modèle selon AUC-PR
+9. **Explicabilité** : valeurs SHAP globales et locales
+10. **Sérialisation** : sauvegarde joblib + métadonnées JSON
+11. **Export** : sample pour le dashboard
+
+### 9.2 Modèles entraînés
+
+| Modèle | Couleur dashboard | Rôle |
+|--------|-------------------|------|
+| XGBoost | `#c9a84c` (gold) | Modèle principal |
+| LightGBM | `#1a1a1a` (noir) | Modèle secondaire |
+| Random Forest | `#9a938b` (gris) | Baseline |
+| Stacking | `#805ad5` (violet) | Méta-modèle |
+
+### 9.3 Avertissement sur les métriques
+
+> **Les métriques produites par ce pipeline ne doivent pas être lues isolément.**
+> Les quatre modèles atteignent des scores de 1,000 sur l'ensemble des métriques. Ce
+> résultat ne traduit pas une performance de détection mais un artefact du générateur
+> PaySim, dont les agents frauduleux vident systématiquement le compte émetteur.
+> L'analyse complète, l'ablation qui le démontre et la performance réaliste du modèle
+> (AUC-PR 0,7734) figurent en [section 15](#15-analyse-critique-du-modèle).
+
+### 9.4 Découpage train/test
+
+L'étape 4 réalise un découpage **stratifié** sur la classe de fraude. Pour une tâche
+comportant une dimension temporelle, un découpage **chronologique** est méthodologiquement
+préférable : il évite d'entraîner le modèle sur des transactions postérieures à celles du
+jeu de test. L'analyse de la section 15 a donc été conduite sur un découpage temporel
+(70 % des pas de temps en entraînement), ce qui explique l'écart entre ses chiffres et
+ceux de `models/best_model.json`.
+
+---
+
+## 10. Structure du projet
+
+### 10.1 Dépendances (`requirements.txt`)
+
+| Catégorie | Packages | Version min |
+|-----------|----------|-------------|
+| Data | pandas, numpy, kaggle | 2.0, 1.24, 1.6 |
+| ML | scikit-learn, xgboost, lightgbm, imbalanced-learn | 1.3, 2.0, 4.0, 0.11 |
+| Graph | networkx, node2vec | 3.1, 0.4 |
+| Explicabilité | shap | 0.43 |
+| Visualisation | matplotlib, seaborn, plotly | 3.7, 0.12, 5.15 |
+| Dashboard | streamlit | 1.28 |
+| API | fastapi, uvicorn, pydantic | 0.104, 0.24, 2.5 |
+| **Sécurité** | **python-jose[cryptography], passlib[bcrypt], bcrypt** | **3.3, 1.7, 4.0** |
+| Serialisation | pyarrow | 14.0 |
+
+### 10.2 Base de données
+
+SQLite avec le schéma suivant pour les alertes :
+
+```sql
+CREATE TABLE alerts (
+    alert_id   TEXT PRIMARY KEY,
+    tx_id      TEXT,
+    risk_level TEXT,       -- ELEVE, MODERE, FAIBLE
+    amount     REAL,
+    nameOrig   TEXT,
+    nameDest   TEXT,
+    ml_score   REAL,       -- 0.0 à 1.0
+    type       TEXT,
+    step       INTEGER,
+    timestamp  TEXT,
+    status     TEXT DEFAULT 'EN_ATTENTE',  -- EN_ATTENTE, EN_COURS, CONFIRME, FAUX_POSITIF
+    analyst    TEXT,
+    comment    TEXT DEFAULT '',
+    created_at TEXT,
+    updated_at TEXT
+);
+```
+
+Index sur `status`, `risk_level`, et `created_at DESC` pour des requêtes performantes.
+
+---
+
+## 11. Technologies utilisées
+
+| Couche | Technologie | Version | Rôle |
+|--------|------------|---------|------|
+| Frontend | Streamlit | ≥ 1.28 | Framework dashboard |
+| Styling | CSS3 custom + Inter font | — | Design system complet |
+| Charts | Plotly.js | ≥ 5.15 | Graphiques interactifs |
+| Backend | FastAPI | ≥ 0.104 | API REST asynchrone |
+| Auth | python-jose + passlib | ≥ 3.3 | JWT + bcrypt hashing |
+| ML | XGBoost + LightGBM + scikit-learn | ≥ 2.0 | Modèles de détection |
+| Graph | NetworkX | ≥ 3.1 | Analyse transactionnelle |
+| Explicabilité | SHAP | ≥ 0.43 | Interprétabilité |
+| BDD | SQLite | 3.x | Persistance alertes |
+| Validation | Pydantic | ≥ 2.5 | Schémas d'API |
+| Langage | Python | 3.9+ | Langage principal |
+
+---
+
+
+---
+
+## 12. Contrôle d'accès par rôle
+
+### 12.1 Motivation
+
+L'authentification seule ne suffit pas : savoir *qui* se connecte n'a d'intérêt que si
+l'application en tire des conséquences. La première version du dashboard authentifiait
+l'utilisateur mais affichait exactement le même contenu à tous les rôles, le badge de
+rôle dans la barre latérale étant la seule différence visible. Trois profils ont donc
+été définis, avec des périmètres de données disjoints.
+
+| Rôle | Périmètre | Pages accessibles |
+|---|---|---|
+| `admin` | Tout, plus la supervision technique | 7 pages |
+| `analyst` | Toutes les données de fraude | 6 pages |
+| `client` | **Son seul compte bancaire** | 3 pages |
+
+### 12.2 Le contrôle est côté serveur, pas à l'affichage
+
+Masquer un lien de navigation ne protège rien : il suffit de saisir l'URL. La fonction
+`require_auth(role=...)` de `dashboard/utils/auth.py` effectue donc le contrôle **avant
+tout rendu**, et interrompt le script par `st.stop()` si le rôle ne correspond pas.
+
+```python
+def require_auth(role: str | tuple[str, ...] | None = None) -> dict:
+    ...
+    allowed = (role,) if isinstance(role, str) else role
+    if allowed and user["role"] not in allowed:
+        _deny(user, allowed)   # message d'erreur puis st.stop()
+```
+
+**Redirection plutôt qu'impasse.** Une première version affichait un message d'erreur et
+un lien de retour, laissant l'utilisateur bloqué sur la page interdite. Le cas le plus
+fréquent n'était pas une tentative d'intrusion mais une **connexion depuis l'URL d'une
+page restreinte** : le formulaire s'affiche à la place de la page courante, si bien
+qu'après authentification l'utilisateur restait sur cette page et se voyait refuser
+l'accès. Le refus déclenche désormais `st.switch_page("app.py")` vers l'accueil du rôle,
+le motif étant reporté et affiché une fois à l'arrivée.
+
+Vérifié en navigateur sur trois scénarios de connexion depuis une URL interdite :
+
+| Rôle | URL demandée | Résultat |
+|---|---|---|
+| `analyst` | `/Supervision` | redirigé vers `/`, avertissement affiché |
+| `client` | `/Alertes` | redirigé vers « Mon compte », avertissement affiché |
+| `analyst` | `/Mes_Alertes` | redirigé vers `/`, avertissement affiché |
+
+La navigation normale ne produit aucun refus : 7 pages pour l'administrateur, 6 pour
+l'analyste, 3 pour le client, sans erreur JavaScript.
+
+Chaque page déclare son exigence : `require_auth(role="admin")` pour la supervision,
+`require_auth(role=("admin", "analyst"))` pour les pages d'analyse,
+`require_auth(role="client")` pour l'espace client.
+
+### 12.3 Cloisonnement des données du rôle client
+
+Le point le plus délicat ne concerne pas les pages mais la **barre latérale**, commune à
+tous les rôles. Elle affichait le volume total de transactions, le nombre de fraudes et
+les alertes en attente — c'est-à-dire des données globales qu'un client ne doit jamais
+voir. Le filtrage est donc appliqué dans `sidebar_nav()` avant tout calcul d'indicateur :
+
+```python
+if user["role"] == "client":
+    acct = user.get("account", "")
+    df = df[(df["nameOrig"] == acct) | (df["nameDest"] == acct)]
+    al = al[(al["nameOrig"] == acct) | (al["nameDest"] == acct)]
+```
+
+L'espace client restitue par ailleurs les statuts en langage métier (« En cours
+d'examen » plutôt que `EN_ATTENTE`) et **n'expose pas le score du modèle**, qui relève du
+dispositif interne de lutte contre la fraude.
+
+### 12.4 Espace client : une interface de relevé, pas d'analyse
+
+La première version de l'espace client réutilisait les tableaux de l'interface analyste.
+Le résultat était inadapté : montants bruts (`7335355.5`), statuts techniques, et un
+indicateur « Signalées · 100,0 % » qui, sur un compte ne comptant qu'une opération,
+alarmait sans informer. L'écran a été repensé autour de la question que se pose
+réellement un client : *mon compte va-t-il bien ?*
+
+**Bandeau d'état en tête de page.** Vert si aucune opération n'est signalée, ambre si une
+vérification est en cours, rouge si une fraude est confirmée. Le message indique
+explicitement si une action est attendue de la part du client.
+
+**Vocabulaire bancaire.** Les états internes sont traduits : `EN_ATTENTE` et `EN_COURS`
+deviennent « En cours d'examen », `FAUX_POSITIF` devient « Opération validée ». Les
+montants sont formatés à la française (`7 335 355,50 EUR`), les opérations distinguent
+débit et crédit par la couleur et le signe, et la contrepartie est affichée en clair.
+
+**Le score du modèle n'est jamais communiqué**, conformément au principe retenu en 12.3 :
+il relève du dispositif interne de lutte contre la fraude.
+
+**Une action réelle, persistée en base.** Sur une opération en cours d'examen, le client
+peut répondre « Je reconnais cette opération » ou « Je ne reconnais pas cette
+opération ». La réponse est écrite dans le champ `comment` de l'alerte via
+`update_alert()` et devient immédiatement visible par l'analyste dans la page Alertes.
+L'écriture en base a été vérifiée, puis l'état initial restauré :
+
+```
+commentaire avant : ''
+commentaire apres : 'Le client declare NE PAS reconnaitre cette operation.'
+```
+
+Ce point ferme la boucle métier du projet : le modèle signale, l'analyste investigue, le
+client confirme ou conteste, et sa réponse alimente l'instruction du dossier.
+
+### 12.5 Relevé des opérations
+
+Le passage de 1 à 77 opérations (section 12.6) a rendu visible une faiblesse de
+présentation : la liste occupait **5 398 pixels de hauteur** sur la page d'accueil, soit
+plus de cinq écrans à faire défiler avant d'atteindre les alertes.
+
+**Aperçu borné sur l'accueil.** Seules les six opérations les plus récentes sont
+affichées, suivies d'un renvoi vers la page dédiée (« 71 autres opérations — voir Mes
+opérations »). La hauteur passe de 5 398 à **453 pixels**.
+
+**Groupement par mois.** Chaque mois forme un en-tête portant son total cumulé, repère de
+lecture indispensable dans un relevé long.
+
+**Hiérarchie visuelle.** Chaque ligne porte une icône typée (Material Symbols) selon la
+nature de l'opération, le sens et la contrepartie en information secondaire, et le montant
+en gras coloré — vert au crédit, rouge au débit. Une opération faisant l'objet d'une alerte
+porte en outre un marqueur « signalée ».
+
+**Filtres sur la page dédiée.** Un sélecteur multiple par type d'opération et une bascule
+« opérations signalées uniquement ». Les indicateurs de synthèse se recalculent sur la
+sélection courante.
+
+Vérification en navigateur : 77 opérations et 2 marqueurs sans filtre ; après activation
+de la bascule, 2 opérations, 2 marqueurs, et l'indicateur « Opérations » passe à 2.
+
+**Incident de développement.** La première version échouait avec
+`TypeError: unsupported operand type(s) for |`. L'annotation `limite: int | None` n'est pas
+évaluable sous Python 3.9 sans `from __future__ import annotations`, absent de ce module.
+Les autres modules du projet portent cet import, ce qui avait masqué la contrainte.
+
+### 12.6 Page « Mes alertes »
+
+**Synthèse en tête.** Quatre compteurs — total, en cours d'examen, fraudes confirmées,
+levées — donnent la situation d'ensemble avant le détail dossier par dossier.
+
+**Carte par dossier.** Une bordure latérale colorée selon l'état rend celui-ci lisible
+d'un coup d'œil : ambre en cours d'examen, rouge pour une fraude confirmée, vert pour une
+opération levée. Chaque carte rappelle **l'opération concernée** — type, date, sens et
+contrepartie — afin que le client puisse la reconnaître sans consulter son relevé.
+
+**Correction d'un défaut de conception.** La réponse du client était jusque-là déduite en
+cherchant une phrase dans le champ `comment`, en texte libre. Ce mécanisme présentait deux
+faiblesses : la réponse était **irréversible**, et un commentaire d'analyste contenant
+cette phrase aurait suffi à la simuler.
+
+Une colonne dédiée `client_response` a donc été ajoutée à la table `alerts`, avec
+migration automatique des bases existantes :
+
+```python
+colonnes = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+if "client_response" not in colonnes:
+    conn.execute("ALTER TABLE alerts ADD COLUMN client_response TEXT DEFAULT ''")
+```
+
+**Parcours de modification.** Une première version effaçait la réponse dès le clic sur
+« Modifier », laissant le dossier sans réponse si le client renonçait. Le parcours a été
+repris autour d'un mode édition explicite :
+
+1. la réponse en vigueur est rappelée dans la carte ;
+2. « Modifier ma réponse » ouvre le choix, **sans rien effacer** ;
+3. la réponse actuelle y apparaît cochée et mise en avant en or, l'autre en bouton neutre ;
+4. « Annuler » referme le choix en conservant la réponse d'origine.
+
+Le bloc de réponse est rattaché visuellement à sa carte par une marge négative, pour ne
+pas flotter comme un élément indépendant.
+
+Aucune légende n'accompagne les deux boutons : le bouton coché et mis en avant en or
+suffit à désigner la réponse en vigueur. Une première version affichait une consigne
+« Choisissez votre réponse », qui se retrouvait orpheline sous la carte.
+
+Parcours vérifié en navigateur : aucune réponse → « Je reconnais » → pastille verte et
+bouton « Modifier » → mode édition avec la réponse cochée → « Annuler » → réponse
+conservée. Aucune erreur JavaScript.
+
+**Une seule page porte l'action.** Les cartes d'alerte étaient rendues à l'identique sur
+« Mon compte » et sur « Mes alertes » : les boutons de réponse et le message « Vous avez
+reconnu cette opération » apparaissaient donc en double, à deux endroits du parcours. La
+page d'accueil n'affiche plus qu'un **aperçu en lecture seule**, suivi d'un lien
+« Répondre à mes alertes ». L'action et son retour visuel vivent sur la seule page dédiée.
+
+Vérifié en navigateur : « Mon compte » rend 2 cartes, 0 bouton de réponse et 0 pastille ;
+« Mes alertes » rend les mêmes 2 cartes avec l'action. Une réponse donnée sur la page
+dédiée ne réapparaît pas sur l'accueil.
+
+Un contrôle a par ailleurs confirmé qu'aucun de ces messages ne fuit vers les écrans
+analyste ou administrateur : les treize pages des deux rôles ont été parcourues sans
+occurrence.
+
+**Note sur le cache.** `get_alerts()` conserve les alertes dans une variable de module,
+invalidée par `update_alert()`. Une écriture en base effectuée depuis un **autre
+processus** ne peut donc pas être vue par l'application tant qu'elle n'est pas relancée.
+Ce comportement, normal, a d'abord été pris à tort pour une anomalie d'affichage lors des
+vérifications.
+
+Cette colonne ouvre par ailleurs une perspective analyste : filtrer les dossiers où le
+client conteste, qui sont les plus urgents à instruire.
+
+**Défaut corrigé en cours de route.** Le rappel de l'opération affichait les deux comptes
+concaténés (`C168686866C803116137`) : la contrepartie doit être déterminée *relativement au
+compte du client*, ce que la première version ne faisait pas.
+
+### 12.7 Reconstruction de l'échantillon autour de comptes actifs
+
+L'espace client restait visuellement vide, pour une raison tenant aux données et non à
+l'interface : l'échantillon de 5 000 lignes était un **tirage uniforme** sur 6,36 millions
+de transactions, si bien qu'aucun compte n'y apparaissait plus de deux fois. Le compte de
+démonstration ne comptait qu'une opération et une alerte.
+
+Pire, cette alerte référençait `TX-207` alors que la seule opération du compte était
+`TX-92` : la base d'alertes avait été initialisée à partir d'un échantillon antérieur, et
+les identifiants avaient divergé lors d'une regénération ultérieure.
+
+**Démarche.** Un script dédié, `src/rebuild_dashboard_sample.py`, conserve l'intégralité
+de l'historique de comptes choisis puis complète par un tirage aléatoire :
+
+```bash
+python3 -m src.rebuild_dashboard_sample --accounts C803116137 C667346055 C932583850
+```
+
+Le point méthodologique important est que **les scores ne sont pas inventés** : les
+nouvelles lignes sont scorées par le modèle réellement entraîné
+(`models/best_model.joblib`), avec les variables de graphe et les plongements node2vec
+déjà calculés (`data/processed/*.parquet`). La présence des comptes retenus dans le graphe
+a été vérifiée au préalable.
+
+Les alertes ont ensuite été régénérées à partir du nouvel échantillon, ce qui rétablit la
+cohérence entre alertes et transactions.
+
+**Résultat pour le compte client `C803116137` :**
+
+| Avant | Après |
+|---|---|
+| 1 opération | **77 opérations** |
+| 1 alerte, pointant vers une transaction absente | **2 alertes**, toutes deux liées à une opération réelle du compte |
+| 1 type d'opération | 4 types (CASH_IN, CASH_OUT, DEBIT, TRANSFER) |
+
+**Une limite structurelle de PaySim subsiste.** Dans ce jeu de données, les comptes
+récurrents n'apparaissent **jamais comme émetteurs** : `nameOrig` est quasiment unique à
+chaque ligne, et seuls les comptes destinataires se répètent. Un indicateur « Total
+débité » afficherait donc un zéro permanent pour tout compte actif. Les indicateurs de
+l'espace client ont été adaptés en conséquence — volume cumulé et nombre de contreparties
+distinctes — plutôt que de présenter une valeur structurellement nulle.
+
+### 12.8 Plan de charge de l'analyste
+
+Jusqu'ici, analyste et administrateur voyaient un tableau de bord **rigoureusement
+identique** : seule la page Supervision les distinguait. Or les deux rôles n'ont pas la
+même question en tête. L'administrateur pilote l'ensemble — il dispose pour cela de
+l'onglet Équipe de la Supervision. L'analyste, lui, arrive avec une question unique :
+*quels dossiers dois-je traiter, et par lequel commencer ?*
+
+**Rattachement du compte aux dossiers.** La table `alerts` porte une colonne `analyst`
+renseignée avec des noms (`A.Benali`, `S.Ould`, `F.Mansouri`), sans lien avec les comptes
+de connexion. Un champ `analyst_name` a donc été ajouté au compte `analyst`, propagé
+jusqu'au dashboard par `/api/auth/me` et par la remise de session.
+
+**Contenu du bloc**, affiché en tête du tableau de bord pour le seul rôle analyste :
+
+| Indicateur | Valeur mesurée |
+|---|---|
+| Mes dossiers | 62 assignés |
+| À traiter | 48, soit 27 % de la file de l'équipe |
+| Traités | 14, taux de traitement 23 % |
+| Faux positifs | 4, soit 29 % des dossiers clos |
+
+Suit une **file prioritaire** des cinq dossiers ouverts les mieux classés par score du
+modèle puis par montant, chacun portant son niveau de risque, sa date, son type et son
+état. Un dossier **contesté par le client** (section 12.6) y est signalé : c'est le plus
+urgent à instruire, puisque le client affirme ne pas reconnaître l'opération. La colonne
+`client_response` trouve ici son second usage.
+
+La vue d'ensemble globale reste affichée en dessous : le plan de charge la précède, il ne
+la remplace pas.
+
+**Vérification.** Rôle `analyste` : bloc présent, intitulé « Mon plan de charge ·
+A.Benali », 4 indicateurs, 5 lignes de file. Rôle `admin` : bloc absent, tableau de bord
+global inchangé. Aucune erreur JavaScript dans les deux cas.
+
+### 12.9 Page Supervision (administrateur)
+
+La page `6_Supervision.py` est organisée en cinq onglets :
+
+| Onglet | Contenu |
+|---|---|
+| Sécurité | Sessions actives, purge des sessions expirées, verrouillages d'IP et levée, politique de sécurité, en-têtes HTTP |
+| Comptes | Changement de rôle, activation/désactivation, réinitialisation de mot de passe |
+| Équipe | Charge par analyste et par statut, taux de traitement, taux de faux positifs |
+| Modèle | Matrice de confusion, top SHAP, modèles candidats, plis de validation croisée |
+| Système | Présence, taille et date des artefacts, volumétrie |
+
+Toute action sensible sur un compte (changement de rôle, réinitialisation) **détruit les
+sessions serveur ouvertes** de l'utilisateur concerné. Un garde-fou empêche un
+administrateur de modifier son propre rôle ou de désactiver son propre compte, ce qui
+supprimerait le dernier accès d'administration.
+
+L'onglet Équipe exploite des données réelles et révèle un déséquilibre de charge :
+
+| Analyste | En attente | En cours | Confirmé | Faux positif |
+|---|---|---|---|---|
+| A. Benali | 29 | 12 | 8 | 5 |
+| S. Ould | 19 | 13 | 10 | 5 |
+| F. Mansouri | 11 | 7 | 10 | 2 |
+
+### 12.10 Validation
+
+Les règles d'accès sont vérifiées par des tests exécutant réellement les pages via
+`streamlit.testing.v1.AppTest` : le client est refusé sur les six pages d'analyse et
+d'administration **y compris par URL directe**, l'analyste est refusé sur les deux pages
+client, et aucune volumétrie globale n'apparaît dans les indicateurs du client.
+
+---
+
+## 13. Migration vers React
+
+### 13.1 Justification et périmètre
+
+Le cahier des charges impose un front-end React. La migration a été engagée de manière
+**incrémentale** : le dashboard Streamlit reste fonctionnel et sert de référence, tandis
+que le front React est construit écran par écran. Cette approche garantit qu'une
+démonstration fonctionnelle est disponible à tout moment.
+
+L'écran de connexion a été porté en premier, car il concentre la difficulté réelle de la
+migration : le flux d'authentification dans le navigateur, que Streamlit masquait
+entièrement.
+
+### 13.2 Portabilité du design system
+
+Le design n'était pas lié à Streamlit : il s'agissait de CSS écrit à la main. Les jetons
+ont été extraits dans `frontend/src/styles/tokens.css`, qui devient la source de vérité
+unique des couleurs :
+
+```css
+:root {
+    --gold: #c9a84c;
+    --bg: #f5f0e8;
+    --sidebar-bg: #ece7de;
+    --border: #e5dfd4;
+    --gold-gradient: linear-gradient(135deg, #d4b050 0%, #b8942e 55%, #9a7a1c 100%);
+}
+```
+
+En revanche, **toute la couche de contournement du DOM Streamlit disparaît** : sélecteurs
+`[data-testid="stSidebar"]`, `!important` en cascade, classes `.st-key-nav-*` créées pour
+simuler un état actif, règle masquant l'infobulle « Press Enter to submit form ». Les
+trois défauts visuels corrigés durant le projet — pastille de navigation débordant de son
+conteneur, bouton de déconnexion aplati, infobulle superposée au champ mot de passe —
+provenaient tous du fait que l'on stylait un DOM non maîtrisé. Ce problème n'existe plus.
+
+### 13.3 Couche d'accès à l'API
+
+Le module `frontend/src/api/client.js` encapsule trois contraintes du backend :
+
+- **Jeton en mémoire uniquement.** Le jeton d'accès n'est écrit ni dans `localStorage` ni
+  dans `sessionStorage`, afin qu'une XSS persistante ne puisse pas l'exfiltrer. Vérifié :
+  les deux stockages sont vides après connexion.
+- **Double-submit CSRF.** Le jeton est obtenu via `/api/csrf-token` et renvoyé dans
+  l'en-tête `X-CSRF-Token`, avec `credentials: "include"` pour transmettre le cookie.
+- **Renouvellement du cookie à chaque écriture.** Le serveur régénère le cookie CSRF à
+  chaque requête d'écriture ; le cache client est donc invalidé après chaque `POST`, sans
+  quoi la requête suivante échouerait.
+
+Un endpoint `/api/auth/me` a été ajouté : le JWT porte l'identifiant et le rôle, mais pas
+le compte bancaire rattaché, dont le front a besoin pour router le rôle client.
+
+### 13.4 Deux défauts détectés uniquement par le navigateur
+
+Les tests en ligne de commande (`curl`) passaient intégralement alors que l'interface
+échouait à chaque tentative de connexion. Une vérification en navigateur réel (Chrome
+piloté par `puppeteer-core`) a mis au jour deux problèmes invisibles autrement.
+
+**Cookie CSRF non transmis.** Le cookie est posé avec `SameSite=strict`. Le front
+appelait l'API sur `127.0.0.1:8010` depuis `localhost:5173` : pour le navigateur il
+s'agit de deux sites distincts, le cookie n'était donc jamais renvoyé et le serveur
+refusait systématiquement. Correction : le front cible `localhost:8010` — le port
+n'intervient pas dans la notion de *same-site*.
+
+**Ordre des middlewares masquant les vraies erreurs.** Le `CORSMiddleware` était déclaré
+en premier, donc exécuté en dernier. Tout rejet CSRF, 401 ou 429 court-circuitait la pile
+avant lui et partait sans en-tête `Access-Control-Allow-Origin`. Le navigateur affichait
+alors « blocked by CORS policy » à la place du code d'erreur réel : un analyste verrouillé
+après cinq tentatives aurait vu une erreur CORS incompréhensible plutôt que son message
+de verrouillage. Le CORS est désormais la couche la plus externe.
+
+### 13.5 Vérification des routes après authentification
+
+Un comportement signalé — « page blanche après connexion en tant qu'administrateur » — a
+donné lieu à une campagne de vérification en navigateur réel, portant sur les deux
+applications.
+
+**Dashboard Streamlit : aucune anomalie.** Les sept pages accessibles à un administrateur
+ont été parcourues par clic sur les liens de navigation, et toutes rendent leur contenu :
+
+| Page | Caractères rendus dans la zone principale |
+|---|---|
+| Tableau de bord | 2 147 |
+| Graphe transactionnel | 1 179 |
+| Assistant | 809 |
+| Alertes | 799 |
+| Supervision | 612 |
+| Explicabilité | 563 |
+| Transactions | 558 |
+
+Aucune erreur JavaScript n'a été relevée.
+
+**Front React : comportement attendu, non un défaut.** L'écran affiché après connexion
+est l'espace de remplacement provisoire du socle, qui n'affiche que le nom de
+l'utilisateur, son rôle et le bouton de déconnexion. Sur un fond beige en pleine page,
+il donne l'impression d'une page vide. Les écrans d'analyse n'ont pas encore été portés
+(voir 13.6).
+
+**Défaut réel identifié : la session ne survit pas à un rechargement.** Dans les deux
+applications, un rafraîchissement du navigateur ou l'ouverture directe d'une URL ramène
+au formulaire de connexion.
+
+- *Streamlit* : `st.session_state` est lié à la connexion WebSocket. Un rechargement crée
+  une nouvelle session applicative, donc un état vide. Mesuré : après rechargement sur
+  `/Supervision`, la zone principale ne contient plus que le formulaire de connexion
+  (183 caractères) et la barre latérale est masquée.
+- *React* : le jeton d'accès est délibérément conservé en mémoire seulement (voir 13.3),
+  ce qui protège d'une exfiltration par XSS mais implique sa perte au rechargement.
+
+Dans les deux cas, la restauration de session passerait par le jeton de rafraîchissement
+stocké dans un cookie `HttpOnly`, rejoué au démarrage de l'application. Ce mécanisme
+n'est pas implémenté ; il est lié au point ouvert décrit en 13.6.
+
+### 13.6 Écrans portés
+
+Le socle provisoire a été remplacé par une application structurée : routage
+`react-router-dom`, mise en page avec barre latérale reprenant le design Streamlit, et
+navigation dérivée du rôle.
+
+| Écran | Source de données | Rôles |
+|---|---|---|
+| Tableau de bord | `GET /stats` | admin, analyste |
+| Alertes (table filtrable par état) | `GET /alerts?limit=100&status=` | admin, analyste |
+| Supervision | `/api/admin/sessions`, `/api/admin/security-status`, `/model/info` | admin |
+| Mon compte | — | client |
+
+**Double contrôle d'accès.** Le composant `RequireRole` évite d'afficher un écran
+interdit, mais il ne constitue pas la protection : celle-ci reste la garde
+`_deny_client()` côté API (section 14.5). La navigation est elle aussi dérivée du rôle,
+de sorte qu'un client ne voit qu'une seule entrée.
+
+**Cohérence avec l'analyse critique du modèle.** L'écran Supervision affiche un
+avertissement lorsque l'AUC-PR rapportée dépasse 0,999, renvoyant à la section 15. Les
+métriques parfaites ne sont donc jamais présentées sans leur mise en garde, y compris
+dans l'interface.
+
+Vérification en navigateur réel, pour les trois rôles :
+
+| Rôle | Entrées de navigation | Écran d'accueil | Erreurs console |
+|---|---|---|---|
+| `admin` | Tableau de bord, Alertes (78), Supervision | 4 KPI : 5 000 / 141 / 181 / 78 | 0 |
+| `analyst` | Tableau de bord, Alertes (78) | Identique | 0 |
+| `client` | Mon compte | Mon compte | 0 |
+
+La table des alertes affiche 100 lignes et la page Supervision 17 lignes de session et de
+métriques.
+
+### 13.7 Un seul écran de connexion
+
+Le dashboard portait son **propre formulaire de connexion**, en plus de celui de React.
+Les deux étaient visuellement identiques — même design, même animation de la marque — et
+devaient donc être modifiés de concert à chaque évolution. Surtout, deux écrans de
+connexion signifient deux chemins d'authentification à sécuriser.
+
+Le formulaire Streamlit a été supprimé (183 lignes, dont `login_form()`, `_handle_login()`
+et sa feuille de style). Quand aucune session valide n'est trouvée, le dashboard affiche
+un écran de renvoi portant la marque et un bouton vers l'écran React.
+
+**Pourquoi un bouton et non une redirection automatique.** Streamlit exécute ses
+composants HTML dans une **iframe en bac à sable**, sans droit de navigation : un
+`window.top.location` y est silencieusement bloqué. La première version ne redirigeait
+donc rien, tout en affichant « Redirection en cours ». Un `st.link_button` est fiable en
+toutes circonstances, au prix d'un clic.
+
+Conséquence directe : les primitives d'authentification importées par le dashboard —
+`verify_password`, `record_failed_login`, `is_login_locked`, `sanitize_input` et les
+autres — sont devenues inutiles et ont été retirées. **La protection anti-force brute
+n'existe plus qu'à un seul endroit, l'API**, qui est désormais seule à authentifier.
+
+| | Avant | Après |
+|---|---|---|
+| Écrans de connexion | 2 (React + Streamlit) | **1 (React)** |
+| Chemins d'authentification | 2 | **1 (`POST /api/auth/login`)** |
+| `dashboard/utils/auth.py` | 502 lignes | **323 lignes** |
+
+### 13.8 Architecture retenue : React pour l'authentification, Streamlit pour les écrans
+
+L'architecture a été révisée. Plutôt que de porter progressivement sept écrans — ce qui
+aurait laissé pendant plusieurs semaines une application React incomplète à côté d'un
+dashboard Streamlit complet —, le périmètre de chaque technologie a été clarifié :
+
+| Brique | Rôle |
+|---|---|
+| React (port 5173) | Authentification : écran de connexion et remise de session |
+| FastAPI (port 8010) | Authentification, autorisation, données |
+| Streamlit (port 8501) | Les sept écrans d'analyse et d'administration |
+
+Les composants React déjà écrits (`Dashboard.jsx`, `Alertes.jsx`, `Supervision.jsx`,
+`Layout.jsx`) sont **conservés dans `src/pages/` mais ne sont plus routés**. Ils
+constituent la base d'un portage ultérieur et témoignent de la faisabilité démontrée en
+13.6.
+
+#### Remise de session à usage unique
+
+Le problème posé par cette architecture est l'authentification double : sans mécanisme de
+liaison, l'utilisateur devrait saisir son mot de passe une fois dans React puis une
+seconde fois dans Streamlit. Un mécanisme de remise de session (*handoff*) a donc été
+implémenté.
+
+1. Après authentification, React appelle `POST /api/auth/handoff` et reçoit un jeton à
+   **usage unique**, valable **60 secondes**.
+2. React redirige vers `http://localhost:8501/?t=<jeton>`.
+3. Au démarrage, `require_auth()` détecte le paramètre, appelle
+   `POST /api/auth/handoff/consume` **depuis le serveur Streamlit** (et non depuis le
+   navigateur), ouvre la session applicative, puis **retire le paramètre de l'URL** afin
+   qu'il ne subsiste pas dans l'historique du navigateur.
+
+```python
+def consume_handoff_token(token: str) -> str | None:
+    entry = _handoff.pop(token, None)      # retrait immediat : usage unique
+    if not entry:
+        return None
+    user_id, expires = entry
+    for t, (_, exp) in list(_handoff.items()):   # purge des jetons perimes
+        if exp < time.time():
+            _handoff.pop(t, None)
+    return user_id if expires >= time.time() else None
+```
+
+Le jeton transite par l'URL, ce qui constitue en soi une exposition. Trois propriétés la
+rendent acceptable : il est détruit dès la première lecture, sa fenêtre de validité est
+de 60 secondes, et il est retiré de l'URL immédiatement après consommation. Contrairement
+aux autres registres en mémoire du projet, celui-ci **se purge de lui-même** à chaque
+consommation.
+
+#### Vérifications
+
+| Contrôle | Résultat |
+|---|---|
+| Connexion React → dashboard Streamlit, rôle `admin` | 7 entrées de navigation, aucune reconnexion demandée |
+| Connexion React → dashboard Streamlit, rôle `client` | 3 entrées (Mon compte, Mes opérations, Mes alertes) |
+| Paramètre `?t=` après redirection | Retiré de l'URL |
+| Rejeu du même jeton | 401 |
+| Jeton inexistant | 401 |
+| `POST /api/auth/handoff` sans authentification | 403 |
+| Erreurs JavaScript | 0 |
+
+Un incident de vérification mérite d'être noté : le mécanisme a d'abord semblé défaillant
+alors que le code était correct. Le serveur Streamlit, démarré avant la modification du
+module `utils/auth.py`, n'avait pas rechargé celui-ci — l'endpoint de consommation n'était
+jamais appelé. Un redémarrage a suffi. Streamlit recharge les scripts de page, mais pas
+systématiquement les modules importés.
+
+### 13.9 État et limite connue
+
+| Élément | État |
+|---|---|
+| Socle Vite + React, build de production | Opérationnel |
+| Jetons de design extraits | Opérationnel |
+| Écran de connexion | Opérationnel, sans erreur console |
+| Flux CSRF + JWT + `/me` | Opérationnel |
+| Écrans d'analyse (tableau de bord, alertes, supervision) | Opérationnels |
+| Espace client React | Écran d'attente — l'API n'expose pas encore d'endpoint restreint au compte |
+| **Renouvellement automatique du jeton** | **Non implémenté** |
+
+Le jeton d'accès expire au bout de 15 minutes et le client ne traite pas encore le code
+401 : au-delà de ce délai, l'application échoue silencieusement. Le jeton de
+rafraîchissement et sa rotation fonctionnent ; il manque l'interception du 401 pour
+rejouer la requête. Ce point est prioritaire pour la suite.
+
+---
+
+## 14. Corrections de sécurité post-audit
+
+L'audit de conformité (section 7) avait relevé des écarts entre les mesures déclarées et
+leur effectivité réelle. Trois d'entre eux ont été corrigés, car ils devenaient
+exploitables dès lors qu'un front React porte un jeton `Bearer`.
+
+### 14.1 API totalement indisponible
+
+Le `TrustedHostMiddleware` était configuré avec `allowed_hosts=[..., "10.*", "192.168.*"]`.
+Starlette n'accepte le joker qu'en tête de domaine et lève une `AssertionError` à la
+première requête : **toute** requête, `/health` comprise, renvoyait 500. Les motifs
+invalides ont été retirés.
+
+### 14.2 Déconnexion sans effet serveur
+
+L'endpoint `/api/auth/logout` se contentait de supprimer les cookies. Avec un client qui
+transmet le jeton en en-tête `Bearer`, celui-ci restait **valide jusqu'à son expiration**,
+soit 15 minutes après la déconnexion. Reproduit avant correction : `200` sur un endpoint
+protégé après un logout réussi.
+
+Deux causes : le logout ne révoquait pas le jeton, et `decode_access_token()` ne
+consultait jamais la liste de révocation. Les deux fonctions de décodage interrogent
+désormais `is_token_revoked()`, et le logout révoque le jeton puis détruit les sessions
+serveur de l'utilisateur. Vérifié après correction : **401**.
+
+### 14.3 Rotation du jeton de rafraîchissement déclarative
+
+`/api/auth/refresh` appelait bien `revoke_token(old_jti)`, mais
+`decode_refresh_token()` ne vérifiait pas la révocation : le même jeton de
+rafraîchissement pouvait être rejoué indéfiniment. Vérifié après correction : le premier
+usage renvoie `200`, le rejeu `401`.
+
+### 14.4 Contrôles de non-régression
+
+| Contrôle | Résultat |
+|---|---|
+| Endpoint protégé sans jeton | 401 |
+| Jeton malformé | 401 |
+| Jeton après déconnexion | 401 |
+| Rejeu d'un jeton de rafraîchissement | 401 au second usage |
+| Verrouillage anti-force brute | Déclenché à la 6ᵉ tentative, refuse même le mot de passe correct |
+| En-têtes de sécurité | 8 présents |
+| CORS depuis une origine non autorisée | Aucun `Access-Control-Allow-Origin` |
+| Secrets dans le bundle front | Aucun |
+| Jeton dans `localStorage` / `sessionStorage` | Aucun |
+
+### 14.5 Autorisation absente de l'API — faille critique
+
+Le contrôle d'accès décrit en section 12 avait été implémenté **uniquement dans le
+dashboard Streamlit**. Une campagne de tests menée après la migration React a révélé que
+les endpoints de l'API ne vérifiaient que l'*authentification*, jamais l'*autorisation* :
+tout utilisateur porteur d'un jeton valide accédait à toutes les données.
+
+Comportement reproduit avec un jeton de rôle `client` :
+
+| Appel | Avant correction | Donnée exposée |
+|---|---|---|
+| `GET /alerts?limit=200` | 200 | **181 alertes**, soit la totalité de la base |
+| `GET /stats` | 200 | Statistiques globales de fraude |
+| `GET /model/info` | 200 | Caractéristiques du modèle |
+| `GET /api/admin/sessions` | 403 | — (seul endpoint déjà protégé par `require_role`) |
+
+La gravité tenait au contexte : tant que seul Streamlit consommait les données, le
+filtrage applicatif suffisait en pratique. Dès lors qu'un front React interroge l'API
+directement, ce filtrage devient contournable par une simple requête HTTP. Le cloisonnement
+décrit en section 12 était donc contredit par l'API elle-même.
+
+**Correction.** Une garde `_deny_client()` a été ajoutée aux endpoints d'analyse globale,
+et la consultation d'une alerte unitaire est désormais restreinte au compte de
+l'utilisateur :
+
+```python
+def _deny_client(user: UserInfo) -> None:
+    if user.role == "client":
+        raise HTTPException(status_code=403, detail="Role 'client' not authorized...")
+
+# Consultation unitaire : 404 et non 403, pour ne pas confirmer l'existence
+# d'une alerte portant sur le compte d'un tiers.
+if user.role == "client":
+    account = _USERS.get(user.user_id, {}).get("account", "")
+    if account not in (row.get("nameOrig"), row.get("nameDest")):
+        raise HTTPException(404, f"Alert {alert_id} not found")
+```
+
+Matrice d'accès après correction, vérifiée par requêtes réelles :
+
+| Endpoint | `client` | `analyst` | `admin` |
+|---|---|---|---|
+| `GET /alerts` | 403 | 200 | 200 |
+| `GET /stats` | 403 | 200 | 200 |
+| `GET /model/info` | 403 | 200 | 200 |
+| `GET /api/admin/sessions` | 403 | 403 | 200 |
+| `GET /alerts/{id}` d'un tiers | 404 | 200 | 200 |
+
+Le choix du code **404 plutôt que 403** pour une alerte appartenant à un tiers est
+délibéré : un 403 confirmerait l'existence de la ressource et permettrait d'énumérer les
+identifiants d'alertes.
+
+### 14.6 Persistance de l'état de sécurité
+
+La déconnexion de tous les utilisateurs à chaque redémarrage n'était pas une mesure de
+sécurité mais un **défaut de persistance** — et, sur un point au moins, un affaiblissement
+réel : un attaquant verrouillé après cinq tentatives retrouvait ses droits dès le
+redémarrage suivant.
+
+Deux causes distinctes ont été corrigées.
+
+**Clés de signature régénérées à chaque import.** `SECRET_KEY` et `REFRESH_SECRET`
+retombaient sur `secrets.token_urlsafe(64)` en l'absence de variable d'environnement : une
+nouvelle clé à chaque démarrage, invalidant tous les jetons émis précédemment, et des clés
+différentes d'une instance à l'autre derrière un répartiteur de charge. Les clés sont
+désormais lues dans l'environnement, puis dans `.env` (ignoré par git, permissions `600`),
+et générées une seule fois à défaut.
+
+Vérifié : deux processus distincts chargent la même empreinte de clé (`51c3378dee85aba7`).
+
+**Sessions en mémoire du processus.** Le dictionnaire `_sessions` a été remplacé par un
+magasin SQLite, `src/db/session_store.py`, adossé à `data/security.db`.
+
+```python
+CREATE TABLE IF NOT EXISTS sessions (
+    id_hash         TEXT PRIMARY KEY,   -- empreinte SHA-256, jamais l'identifiant
+    user_id         TEXT NOT NULL,
+    created_at      REAL NOT NULL,
+    last_activity   REAL NOT NULL,
+    ip              TEXT,
+    user_agent_hash TEXT
+);
+```
+
+**L'identifiant de session n'est jamais stocké en clair.** Seule son empreinte SHA-256
+l'est, exactement comme pour un mot de passe : une copie de `security.db` ne livre aucun
+identifiant rejouable, l'original n'existant que dans le cookie du porteur. La déconnexion
+globale travaille donc sur les empreintes (`destroy_sessions_of`), l'application n'ayant
+aucun moyen de retrouver les identifiants en clair.
+
+Le même traitement a été appliqué au **jeton de remise de session** (section 13.7), qui
+transite par l'URL : le magasin n'en conserve que l'empreinte.
+
+Vérifications :
+
+| Contrôle | Résultat |
+|---|---|
+| Clé de signature identique entre deux processus | Oui |
+| Session créée dans un processus, validée dans un autre | Oui |
+| Session détruite puis revalidée | `None` |
+| Identifiant en clair présent dans `security.db` | Non |
+
+**Ce qui reste en mémoire.** Les verrouillages anti-force brute, la fenêtre de limitation
+de débit et la liste de révocation n'ont pas été migrés : ils repartent encore à zéro au
+redémarrage. Le magasin introduit ici fournit le modèle pour le faire.
+
+### 14.9 Renforcements de sécurité et d'architecture
+
+Cinq faiblesses identifiées lors de la revue ont été traitées.
+
+#### 1. Source unique des règles d'autorisation
+
+Le cloisonnement était écrit **deux fois** : une garde côté API, et un filtrage manuel
+dans le dashboard, qui lit les données directement sans passer par l'API. C'est
+exactement ce qui avait produit la faille de la section 14.5 — règles correctes d'un
+côté, absentes de l'autre.
+
+Un module unique, `src/api/authz.py`, porte désormais les règles. L'API et le dashboard
+l'appellent tous les deux :
+
+```python
+ACCES_PAGES = {
+    "1_Transactions": ROLES_ANALYSE,
+    "6_Supervision":  ROLE_ADMIN,
+    "8_Mes_Alertes":  ROLE_CLIENT,
+}
+
+def roles_autorises(page: str) -> tuple[str, ...]:
+    return ACCES_PAGES.get(page, ())   # page inconnue -> fermee
+```
+
+Chaque page déclare désormais son nom (`require_auth(page="6_Supervision")`) plutôt que
+ses rôles. **Une page ajoutée sans être déclarée est fermée par défaut**, au lieu d'être
+ouverte par omission — le défaut bascule du côté sûr.
+
+#### 2. Persistance des états de sécurité
+
+Trois états vivaient en mémoire et repartaient à zéro au redémarrage. Pour les
+verrouillages, cette absence de persistance **affaiblissait** la sécurité : un attaquant
+bloqué retrouvait ses droits au moindre redéploiement.
+
+`src/db/security_store.py` les persiste dans `data/security.db` : tentatives de connexion,
+jetons révoqués, journal d'audit. Comme pour les sessions, **les clés sont stockées
+hachées** — ni adresse IP ni nom de compte en clair. Une purge (`purge_security_stores`)
+borne les registres : un jeton expiré n'a plus besoin d'être révoqué.
+
+#### 3. Verrouillage par compte, et non par IP seule
+
+Le verrou était indexé sur l'adresse IP : quelques centaines d'adresses suffisaient à ne
+jamais le déclencher, alors que c'est précisément le scénario du bourrage d'identifiants.
+Les tentatives sont désormais comptées **sur l'IP et sur le compte visé**.
+
+Par ailleurs, `X-Forwarded-For` et `CF-Connecting-IP` n'étaient pas vérifiables : un
+client pouvait les forger et contourner la limitation de débit. Ces en-têtes ne sont
+désormais lus que si `TRUST_PROXY=1` déclare explicitement un proxy de confiance en
+amont ; **par défaut, seule l'adresse de la connexion fait foi**.
+
+#### 4. Journal d'audit persisté
+
+Le middleware d'audit écrivait dans les logs applicatifs, donc volatils — alors que la
+page Supervision permet de changer un rôle, désactiver un compte ou réinitialiser un mot
+de passe. Une table `audit_log` conserve désormais horodatage, acteur, action, cible, IP
+et détails. Sont tracés : connexions réussies et échouées, déconnexions, changements de
+rôle, activations, réinitialisations et purges.
+
+Un onglet **Audit** a été ajouté à la page Supervision (filtrable par action), et un
+endpoint `GET /api/admin/audit` l'expose.
+
+#### 5. Cookies et HTTPS
+
+L'API ne chiffre rien elle-même : en production elle doit être placée derrière une
+terminaison TLS. L'attribut `Secure` des cookies suit désormais une variable dédiée
+(`COOKIES_SECURE`), forçable par `FORCE_SECURE_COOKIES=1` pour tester derrière un proxy
+TLS. Surtout, **l'écart est signalé au démarrage** plutôt que tu :
+
+```
+Mode developpement : HTTP en clair, cookies sans attribut Secure.
+```
+
+#### Vérifications
+
+15 tests dédiés (`tests/test_hardening.py`), portant alors la suite à **66 tests** (**71** après la migration décrite en 14.12) :
+
+| Contrôle | Résultat |
+|---|---|
+| Page non déclarée dans `authz` | fermée par défaut |
+| Client sans compte rattaché / rôle inconnu | aucune donnée visible |
+| Révocation vue par une autre instance du magasin | oui |
+| Jeton révoqué puis expiré | purgé |
+| IP et compte dans `login_attempts` | jamais en clair |
+| 5 tentatives réparties sur 5 adresses | aucun verrou IP, **compte verrouillé** |
+| Confiance au proxy par défaut | désactivée |
+| Entrée d'audit écrite puis relue | oui |
+
+Vérification en navigateur : 7 pages pour l'administrateur dont l'onglet Audit peuplé de
+12 entrées, 6 pour l'analyste, 3 pour le client, aucun refus sur la navigation normale,
+aucune erreur JavaScript.
+
+### 14.12 Migration du dashboard vers l'API
+
+La section 14.9 avait supprimé la **duplication des règles** d'autorisation, sans
+supprimer la duplication du **chemin de données** : le dashboard continuait de lire le
+parquet et SQLite directement. Cette dernière étape a été franchie.
+
+#### Avant / après
+
+| | Avant | Après |
+|---|---|---|
+| Transactions | `pd.read_parquet(...)` | `GET /transactions` |
+| Alertes | `AlertDatabase.get_alerts()` | `GET /alerts` |
+| Statistiques | `AlertDatabase.get_stats()` | `GET /stats` |
+| Mise à jour d'alerte | `AlertDatabase.update_alert()` | `PATCH /alerts/{id}` |
+| Autorisation | appliquée **deux fois** | appliquée **une fois**, côté serveur |
+
+#### Endpoints ajoutés ou revus
+
+- `GET /transactions` : nouveau, filtré par `authz.filtrer_transactions`.
+- `GET /alerts` et `GET /stats` : **ne refusent plus le client, ils le filtrent**. Fermer
+  ces endpoints aurait rendu l'espace client impossible à servir par l'API ; le périmètre
+  est donc restreint plutôt que l'accès interdit.
+- `POST /api/auth/handoff/consume` : renvoie désormais un jeton d'accès. Le dashboard ne
+  connaît pas le mot de passe de l'utilisateur après une remise de session ; sans jeton il
+  ne pourrait rien lire.
+
+#### Faille découverte pendant la migration
+
+`PATCH /alerts/{id}` ne portait **aucun contrôle d'autorisation** : tout utilisateur
+authentifié, y compris un client, pouvait modifier le statut, l'analyste assigné ou le
+commentaire de **n'importe quelle** alerte. Le défaut était masqué tant que le dashboard
+écrivait en base directement.
+
+Chaque rôle ne peut désormais modifier que ce qui le concerne :
+
+| Appelant | Champ | Résultat |
+|---|---|---|
+| client, sa propre alerte | `client_response` | **200** |
+| client, sa propre alerte | `status` | **403** |
+| client, alerte d'un tiers | `client_response` | **404** |
+| analyste | `status` | 200 |
+| analyste | `client_response` | **403** — c'est la parole du client |
+
+#### Conséquence mesurée : la limitation de débit
+
+Chaque rendu de page consomme désormais du quota API. Les 100 requêtes par minute et par
+IP étaient atteintes dès la navigation normale, et les tests échouaient en `429`. Le
+plafond par défaut a été porté à 600, et le dashboard met les réponses en cache
+(`st.cache_data`, 120 s pour les transactions, 60 s pour les alertes), avec une **clé de
+cache par rôle et par compte** afin que deux profils ne partagent jamais de données.
+
+Ce point mérite d'être retenu : derrière un proxy partagé, tous les utilisateurs
+présentent la même adresse. Un plafond par IP devient alors un plafond collectif, et le
+trafic interne doit être exempté ou identifié autrement.
+
+#### Vérifications
+
+| Contrôle | Résultat |
+|---|---|
+| `GET /transactions` — analyste / client | 5 000 / 77 lignes |
+| `GET /stats` — analyste / client | 5 000 tx, 296 alertes / 77 tx, 3 alertes |
+| Alertes servies au client | toutes rattachées à son compte |
+| Matrice du `PATCH` | conforme au tableau ci-dessus |
+| Navigation complète, trois rôles | 7 / 6 / 3 pages, aucun refus, aucune erreur |
+| Aperçu de la barre latérale | 5 000 transactions pour l'analyste, **77 pour le client** |
+
+Suite portée à **71 tests**.
+
+### 14.13 Traçabilité des accès aux données
+
+Le journal d'audit couvrait les actions d'administration et les connexions. Une
+plateforme manipulant des **données financières nominatives** doit aussi pouvoir
+répondre à la question « qui a consulté quoi ». Chaque lecture est donc tracée.
+
+| Action journalisée | Déclencheur | Détails enregistrés |
+|---|---|---|
+| `consultation_transactions` | `GET /transactions` | nombre de lignes, périmètre, décalage |
+| `consultation_alertes` | `GET /alerts` | nombre de lignes, périmètre, filtres |
+| `consultation_alerte` | `GET /alerts/{id}` | identifiant du dossier |
+| `consultation_refusee` | accès hors périmètre | identifiant visé |
+| `login_reussi`, `login_echoue` | `POST /api/auth/login` | motif de l'échec |
+| `deconnexion` | API **et dashboard** | origine |
+| `modification_alerte` | `PATCH /alerts/{id}` | champs modifiés |
+| `changement_role`, `activation_compte`, `reinitialisation_mdp` | Supervision | cible, nouvelle valeur |
+
+Le **périmètre** figure dans chaque trace : `global` pour un analyste, le numéro de
+compte pour un client. Une consultation anormalement large par un compte habituellement
+restreint devient donc visible.
+
+**`consultation_refusee` est le signal le plus utile.** Une tentative d'accès à un
+dossier hors périmètre ne se contente pas d'être bloquée : elle laisse une trace
+nominative. Un client qui essaierait d'énumérer des identifiants d'alertes apparaîtrait
+immédiatement dans le journal.
+
+Un oubli a été corrigé au passage : la **déconnexion depuis le dashboard** n'était pas
+tracée, alors que celle passant par l'API l'était — le journal donnait donc une vision
+incomplète des fins de session.
+
+Extrait réel après une séquence de test :
+
+```
+consultation_refusee       client   ALT-1000
+consultation_alerte        client   ALT-1003
+consultation_alertes       client   {"lignes": 1, "perimetre": "C803116137"}
+consultation_alertes       analyst  {"lignes": 5, "perimetre": "global"}
+consultation_transactions  client   {"lignes": 10, "perimetre": "C803116137"}
+consultation_transactions  analyst  {"lignes": 10, "perimetre": "global"}
+```
+
+Six tests couvrent cette traçabilité.
+
+#### Scellement du journal
+
+Un journal d'audit modifiable ne prouve rien : un administrateur disposant d'un accès à
+la base pouvait effacer la trace de ses propres actions. Chaque entrée **scelle la
+précédente** par une empreinte chaînée :
+
+```python
+def _sceau(precedent, instant, acteur, action, cible, ip, details):
+    brut = "|".join([precedent, f"{instant:.6f}", acteur, action, cible, ip, details])
+    return hashlib.sha256(brut.encode()).hexdigest()
+```
+
+Toute modification change l'empreinte de l'entrée ; toute suppression rompt le lien avec
+la suivante. `verifier_integrite()` rejoue la chaîne et **désigne l'entrée fautive** :
+
+| Scénario | Résultat |
+|---|---|
+| Journal intact | `intacte: True`, 139 entrées |
+| Champ `acteur` modifié sur l'entrée 41 | `rupture: 41`, motif **contenu modifié** |
+| Entrée 41 supprimée | `rupture: 42`, motif **chaînon manquant ou réordonné** |
+
+Les 139 entrées antérieures à cette évolution ont été scellées par une migration unique
+au premier démarrage.
+
+**Purge et rétention.** Une purge rompt nécessairement le chaînage. Plutôt que de laisser
+une chaîne invalide, `purger_audit()` consigne l'opération — nombre d'entrées retirées et
+**empreinte de la dernière supprimée, qui sert d'ancrage vérifiable** — puis rescelle la
+chaîne restante. La trace de la purge est elle-même dans le journal.
+
+L'état du scellement est affiché en tête de l'onglet Audit et exposé par
+`GET /api/admin/audit/integrity`. Vérifié en navigateur : « Journal scellé et vérifié :
+178 entrées, chaînage intact. »
+
+Quatre tests supplémentaires couvrent le scellement — altération, suppression et purge —
+portant la suite à **81 tests**.
+
+**Limite assumée.** Le scellement rend la falsification *détectable*, non *impossible* :
+un attaquant disposant d'un accès en écriture complet pourrait recalculer toute la
+chaîne. Une protection forte supposerait un journal en écriture seule, externalisé, ou
+un ancrage périodique signé.
+
+### 14.14 Campagne de tests de non-régression
+
+| Famille | Portée | Résultat |
+|---|---|---|
+| Cloisonnement par rôle (Streamlit) | 5 scénarios via `AppTest` | Conforme |
+| Page Supervision | 4 scénarios, 13 sections rendues | Conforme |
+| Pages servies | 9 pages Streamlit | 200 |
+| Matrice d'accès API | 4 endpoints × 3 rôles | Conforme |
+| Front React | Connexion complète en Chrome | 0 erreur console |
+| Dépendances front | `npm audit` | 0 vulnérabilité |
+
+### 14.15 Écarts subsistants
+
+La **croissance non bornée du registre de révocation**, relevée plus haut, est corrigée
+par la persistance et la purge décrites en 14.9. Reste un défaut de conception à trancher :
+
+- **Déconnexion globale.** La correction décrite en 14.2 détruit *toutes* les sessions
+  serveur de l'utilisateur. Une déconnexion depuis React ferme donc également une session
+  Streamlit ouverte en parallèle. Le comportement est défendable mais doit être un choix
+  explicite, non un effet de bord.
+Les écarts suivants ont été corrigés depuis (section 14.9) : verrouillage indexé sur
+l'IP seule, confiance aveugle aux en-têtes de proxy, absence de journal d'audit
+persisté, et attribut `Secure` des cookies non configurable.
+
+Restent assumés à ce stade du projet, et documentés pour la transparence :
+`X-RateLimit-Reset`
+renvoie l'instant courant au lieu de la fin de fenêtre ; la CSP autorise
+`style-src 'unsafe-inline'` ; les mots de passe par défaut figurent en clair dans le
+code et le registre `_USERS` vit en mémoire ; les compteurs de limitation de débit ne
+sont ni persistés ni partagés entre instances ; l'API n'assure pas elle-même la
+terminaison TLS.
+
+---
+
+## 15. Analyse critique du modèle
+
+### 15.1 Le signal d'alerte
+
+Les quatre modèles entraînés (XGBoost, LightGBM, Random Forest, Stacking) affichent des
+métriques **toutes égales à 1,000** sur le jeu de test, avec zéro faux positif et zéro
+faux négatif. En détection de fraude, où le déséquilibre de classes est extrême
+(0,129 % de fraudes sur 6 362 620 transactions), un tel résultat ne traduit jamais une
+performance : il signale un artefact.
+
+L'analyse SHAP confirmait le soupçon : `amount_equals_balance` pèse 0,198 quand la
+variable suivante est à 0,004, soit **cinquante fois moins**.
+
+### 15.2 Mesure du pouvoir discriminant
+
+Sur le jeu de données complet :
+
+| `amount_equals_balance` | Légitimes | Fraudes |
+|---|---|---|
+| 0 | 6 354 326 | 179 |
+| 1 | **81** | **8 034** |
+
+- `P(fraude | amount_equals_balance = 1)` = **99,00 %**
+- `P(amount_equals_balance = 1 | fraude)` = **97,82 %**
+
+Autrement dit, la règle triviale `si montant == solde alors fraude` atteint à elle seule
+une **précision de 0,990, un rappel de 0,978 et un F1 de 0,984**. Une ligne de code égale
+pratiquement le modèle entraîné.
+
+### 15.3 Une fuite structurelle, non une variable fautive
+
+La suppression de `amount_equals_balance` **ne dégrade pas** les performances : la
+variable `orig_balance_ratio`, définie comme `montant / solde_initial`, vaut exactement
+1,0 dans le même cas et reconstruit l'information à l'identique. Il en va de même pour
+`balance_error_orig`.
+
+Ablation progressive, découpage **temporel** (70 % des pas de temps en entraînement),
+1 899 033 transactions de test dont 4 570 fraudes :
+
+| Variables retenues | AUC-PR | F1 | Précision | Rappel |
+|---|---|---|---|---|
+| Toutes | 0,9998 | 0,9989 | 0,9985 | 0,9993 |
+| Sans `amount_equals_balance` | 1,0000 | 0,9997 | 0,9993 | 1,0000 |
+| Sans le ratio non plus | 1,0000 | 0,9996 | 0,9991 | 1,0000 |
+| **Sans toute la famille solde** | **0,7734** | **0,3318** | **0,2082** | **0,8177** |
+
+La cause est le générateur PaySim lui-même : ses agents frauduleux **vident toujours le
+compte intégralement**. Toute variable croisant `amount` et `oldbalanceOrg` révèle donc la
+fraude par construction. Le modèle n'a pas appris la fraude, il a appris une règle du
+simulateur.
+
+### 15.4 Performance réaliste et arbitrage métier
+
+En écartant la famille de variables de solde de l'émetteur, et après optimisation du
+seuil :
+
+- **AUC-PR : 0,7734**
+- Seuil optimal 0,998 → **F1 0,785, précision 0,909, rappel 0,691**
+
+Les variables qui portent alors le signal sont `is_cashout` (0,369), `is_transfer`
+(0,298) et `dest_unchanged` (0,242) — des motifs de comportement, et non une égalité
+comptable.
+
+L'arbitrage opérationnel est plus instructif que toute métrique agrégée :
+
+| Rappel visé | Précision | Alertes à traiter (sur 1,9 M transactions) |
+|---|---|---|
+| 69 % (seuil optimal) | 0,909 | ~3 500 |
+| 80 % | 0,414 | 8 824 |
+| 90 % | 0,020 | **202 714** |
+
+Viser 90 % de rappel génère un volume d'alertes inexploitable par une équipe de trois
+analystes. C'est précisément le compromis que doit trancher une direction de la lutte
+contre la fraude.
+
+### 15.5 Conséquence opérationnelle : un modèle incapable de hiérarchiser
+
+L'artefact ne faussait pas seulement les métriques : il rendait le modèle **inutilisable
+en production**. Mesuré sur le modèle initial, pour 300 transactions :
+
+| Sortie du modèle | Valeur |
+|---|---|
+| Probabilités distinctes | **2** |
+| Fraudes | toutes à 0,550 |
+| Transactions légitimes | toutes à 0,450 |
+
+Les 31 arbres votaient à l'identique, la séparation étant parfaite. Le modèle répondait
+donc « fraude / pas fraude » sans jamais ordonner les dossiers — alors qu'un moteur de
+score sert précisément à dire *lequel instruire en premier*.
+
+Cela s'est traduit à l'écran : les seuils de niveau de risque étant fixés à 0,50 et 0,80,
+**aucune transaction ne pouvait atteindre le niveau Élevé**. Le filtre correspondant
+renvoyait systématiquement un tableau vide, défaut initialement pris pour un bug
+d'interface.
+
+### 15.6 Réentraînement sans la famille fuitée
+
+Le script `src/retrain_without_leak.py` réentraîne en écartant les cinq variables dérivées
+de la relation montant / solde émetteur :
+
+```python
+FUITE = ["amount_equals_balance", "orig_balance_ratio",
+         "balance_error_orig", "balance_delta_orig", "orig_emptied"]
+```
+
+Découpage temporel du projet (train 6 044 570 / test 196 601, 1,09 % de fraudes dans le
+test), négatifs d'entraînement sous-échantillonnés au dixième, jeu de test intégral.
+
+| | Modèle initial | Modèle corrigé |
+|---|---|---|
+| AUC-PR | 1,000 | **0,801** |
+| AUC-ROC | 1,000 | 0,974 |
+| F1 (seuil optimal) | 1,000 | 0,801 |
+| Précision | 1,000 | 0,949 |
+| Rappel | 1,000 | 0,693 |
+| **Probabilités distinctes** | **2** | **1 001** |
+| Étendue des scores | 0,450 – 0,550 | 0,000 – 1,000 |
+
+Les métriques baissent, et c'est le résultat attendu : elles mesurent désormais une
+capacité de détection et non la restitution d'une règle du simulateur. Surtout, le modèle
+**ordonne** les dossiers, ce qui rend exploitables la file prioritaire de l'analyste
+(section 12.8) et les niveaux de risque.
+
+L'échantillon du dashboard et la base d'alertes ont été régénérés avec ce modèle :
+232 alertes de niveau Élevé et 64 de niveau Modéré, pour 1 290 scores distincts. Les
+artefacts du modèle initial sont conservés dans `models/_avant_correction_fuite/` à des
+fins de comparaison.
+
+### 15.7 Audit de fuite residuelle
+
+Pour verifier qu'aucune autre variable ne derive de la cible, le pouvoir discriminant de
+chacune a ete mesure **isolement** sur le jeu de test
+(`src/audit_leakage.py`, 196 601 lignes, 2 148 fraudes).
+
+Avant exclusion, deux variables depassent 0,95 d'AUC-ROC en solo :
+
+| Variable | AUC-ROC seule | AUC-PR seule |
+|---|---|---|
+| `amount_equals_balance` | **0,9870** | **0,9724** |
+| `balance_delta_orig` | **0,9651** | 0,6566 |
+
+Ce sont exactement deux des cinq variables deja ecartees. **Apres exclusion, aucune
+variable ne depasse 0,95** : la plus discriminante est `amount` a 0,8004 d'AUC-ROC pour
+0,1808 d'AUC-PR, ce qui est le comportement attendu d'une variable legitime — les gros
+montants sont plus risques, sans etre determinants.
+
+**Effet de bord revele par l'audit : cinq variables sont constantes sur le jeu de test**
+et n'apportent donc aucune information au moment de la prediction :
+
+`orig_tx_count`, `orig_betweenness`, `orig_in_cycle`, `dest_betweenness`, `dest_in_cycle`
+
+La cause est methodologiquement interessante : les variables de graphe sont calculees sur
+le graphe d'**entrainement** (pas de temps 1–490), alors que les comptes du jeu de test
+(pas de temps 551–744) n'y figurent pas. C'est un probleme de **demarrage a froid** : le
+dispositif ne sait rien d'un compte qu'il n'a jamais vu, ce qui est precisement la
+situation d'une fraude sur un compte nouvellement ouvert.
+
+### 15.8 Un algorithme plus puissant que XGBoost ?
+
+La question a ete tranchee par la mesure plutot que par reputation
+(`src/compare_algorithms.py`) : meme decoupage temporel, memes variables assainies, meme
+jeu de test integral.
+
+| Algorithme | AUC-PR | AUC-ROC | F1 | Precision | Rappel | Duree |
+|---|---|---|---|---|---|---|
+| **XGBoost** | **0,8010** | 0,9736 | 0,8009 | 0,9490 | 0,6927 | 4,8 s |
+| HistGradientBoosting | 0,7981 | **0,9784** | **0,8101** | 0,8893 | **0,7439** | 4,2 s |
+| LightGBM | 0,7850 | 0,9729 | 0,7870 | 0,9070 | 0,6951 | 4,8 s |
+| Random Forest | 0,7596 | 0,9666 | 0,7356 | 0,8795 | 0,6322 | 39,9 s |
+| Regression logistique | 0,7313 | 0,9693 | 0,7245 | 0,8640 | 0,6238 | 1,9 s |
+
+**Conclusion : aucun algorithme ne fait mieux.** Les trois methodes de boosting se tiennent
+en 1,6 point d'AUC-PR, soit l'ordre de grandeur du bruit d'echantillonnage. Sur donnees
+tabulaires, le gradient boosting constitue l'etat de l'art ; LightGBM et CatBoost en sont
+des pairs, non des successeurs.
+
+Le resultat le plus instructif est celui de la **regression logistique** : 0,7313, a peine
+7 points sous XGBoost. L'essentiel du signal est donc lineairement accessible. Le plafond
+n'est pas fixe par l'algorithme mais par les **variables disponibles** — et c'est la que se
+situe le gain possible.
+
+**Piste recommandee : un reseau de neurones sur graphe (GNN).** Elle ne consiste pas a
+changer de classifieur mais de *representation*. Sa pertinence tient a trois constats
+etablis plus haut :
+
+1. cinq variables de graphe sont inertes sur le jeu de test (demarrage a froid) ;
+2. les plongements node2vec sont statiques et calcules une fois sur le graphe
+   d'entrainement ;
+3. la fraude est un phenomene **relationnel** — chaines de transfert, comptes receveurs
+   mutualises —, mal capte par des variables agregees par ligne.
+
+Un GNN apprend la representation d'un compte a partir de son voisinage courant, ce que ni
+les degres ni les plongements figes ne font. C'est la piste deja inscrite dans les
+perspectives du projet.
+
+> **Cette recommandation a ete testee puis invalidee** sur ce jeu de donnees : voir la
+> section 15.9, qui en donne la mesure et la raison.
+
+### 15.9 Prototype GNN : la piste recommandee ne tient pas sur ces donnees
+
+La piste du reseau de neurones sur graphe a ete prototypee plutot que supposee
+(`src/gnn_prototype.py`) : deux couches GraphSAGE produisent un plongement par compte,
+un MLP classe chaque arete a partir de `[emetteur, destinataire, variables de la
+transaction]`. Decoupage temporel identique, famille fuitee exclue, propagation limitee
+aux aretes de la periode d'entrainement.
+
+| | AUC-PR | AUC-ROC | F1 |
+|---|---|---|---|
+| XGBoost | **0,8010** | 0,9736 | 0,8009 |
+| GNN (GraphSAGE) | **0,3789** | 0,8911 | 0,3889 |
+
+**Le GNN fait deux fois moins bien.** La cause n'est ni l'implementation ni le
+dimensionnement : elle tient a la structure du jeu de donnees.
+
+| Mesure sur PaySim | Valeur |
+|---|---|
+| Comptes n'apparaissant **qu'une seule fois** | **94,8 %** |
+| Occurrences par compte (mediane) | **1** |
+| Emetteurs du test deja vus a l'entrainement | **0,3 %** |
+| Destinataires du test deja vus | 53,9 % |
+| Aretes de test dont **les deux** comptes sont connus | **311 / 196 601, soit 0,16 %** |
+
+Un reseau sur graphe apprend la representation d'un noeud a partir de son voisinage. Or
+ici, au moment de predire, **le compte emetteur n'a jamais ete observe dans 99,7 % des
+cas** : il n'existe aucun voisinage a propager. Le GNN se rabat alors sur les seules
+variables de l'arete, avec un modele bien plus lourd et moins adapte qu'un gradient
+boosting — d'ou l'effondrement de l'AUC-PR.
+
+Ce resultat explique retrospectivement l'observation de la section 15.7 : si cinq
+variables de graphe sont constantes sur le jeu de test, c'est pour la meme raison.
+
+**Portee de la conclusion.** Elle vaut pour PaySim tel qu'il est genere, non pour la
+detection de fraude en general. Sur des donnees bancaires reelles, un client emet des
+centaines d'operations sur plusieurs annees et le graphe est dense et persistant : les
+methodes relationnelles y sont pertinentes, et c'est d'ailleurs l'etat de l'art du
+secteur. La limite est celle du jeu de donnees academique, pas celle de l'approche.
+
+**Enseignement de methode.** Une piste recommandee sur la base d'arguments theoriques
+solides — nature relationnelle de la fraude, variables de graphe inertes, plongements
+figes — s'est revelee inapplicable des qu'elle a ete mesuree. Le prototype a coute
+trente secondes d'entrainement et a evite d'engager des semaines sur une voie sans issue.
+
+### 15.10 Position retenue
+
+Les variables de solde **ne sont pas supprimées** du modèle final : dans de vraies données
+bancaires, un compte vidé constitue un signal de fraude légitime et informatif. Ce qui
+serait méthodologiquement contestable, c'est de présenter des scores de 1,000 comme une
+performance.
+
+Le rapport conserve donc les deux lectures : les métriques brutes, et l'ablation qui en
+révèle l'origine. Cette démarche — détecter l'artefact, en chiffrer l'impact, proposer une
+performance réaliste — vaut mieux qu'un tableau de scores parfaits dont aucun ne serait
+transposable à des données réelles.
+
+---
+
+## 16. Suite de tests et mise en service
+
+### 16.1 Suite de tests
+
+Les vérifications menées tout au long du projet vivaient dans un répertoire temporaire et
+disparaissaient à chaque fin de session. Elles ont été rapatriées dans `tests/`, exécutables
+par `python3 -m pytest tests/`.
+
+| Fichier | Portée | Tests |
+|---|---|---|
+| `tests/test_security.py` | Primitives : bcrypt, JWT, révocation, sessions, verrouillage, remise de session, sanitisation, en-têtes | 18 |
+| `tests/test_api_rbac.py` | Matrice d'autorisation de l'API, cycle de vie des jetons, CORS | 20 |
+| `tests/test_dashboard_rbac.py` | Cloisonnement par rôle dans Streamlit, via `AppTest` | 13 |
+| `tests/test_hardening.py` | Autorisation unifiée, persistance, verrouillage par compte, audit, cookies | 15 |
+| *(dont migration API)* | Endpoints filtrés, matrice du `PATCH`, cloisonnement serveur | +5 |
+| **Total** | | **86** |
+
+Les tests d'API sont automatiquement ignorés (`skip`) si le serveur n'est pas démarré,
+afin que la suite reste exécutable hors environnement complet.
+
+Trois propriétés méritent d'être soulignées, car elles correspondent aux défauts
+réellement rencontrés :
+
+- `test_jeton_invalide_apres_deconnexion` échouait avant la correction de la section 14.2 ;
+- `test_refresh_non_rejouable` échouait avant celle de la section 14.3 ;
+- `test_client_refuse_sur_les_pages_analyse` et les tests de la matrice d'API couvrent la
+  faille de la section 14.5, qui n'avait été détectée que tardivement.
+
+### 16.2 Mise en service
+
+La plateforme repose sur trois services, à démarrer dans cet ordre :
+
+```bash
+# 1. API (authentification, autorisation, donnees)
+python3 -m uvicorn src.api.main:app --port 8010
+
+# 2. Dashboard Streamlit (les sept ecrans)
+cd dashboard && python3 -m streamlit run app.py --server.port 8501
+
+# 3. Front React (authentification)
+cd frontend && npm run dev        # http://localhost:5173
+```
+
+Le parcours nominal débute sur `http://localhost:5173` : connexion React, puis remise de
+session automatique vers le dashboard Streamlit (section 13.7).
+
+| Compte | Rôle | Périmètre |
+|---|---|---|
+| `mohamed` | Administrateur | 7 écrans, dont Supervision |
+| `analyst` | Analyste fraude | 6 écrans |
+| `client` | Client | 3 écrans, limités au compte `C735323689` |
+
+Les mots de passe figurent dans `src/api/security.py`. Le compte de démonstration `admin` initial a été supprimé au profit de `mohamed`. Ce stockage en clair est un écart
+assumé pour un projet académique (section 14.7) : en production, ils proviendraient d'une
+base ou d'un gestionnaire de secrets.
+
+Deux points d'attention en démonstration : cinq tentatives échouées verrouillent l'adresse
+IP pendant quinze minutes, y compris pour le mot de passe correct ; et les registres étant
+en mémoire, un redémarrage des services remet tous les compteurs à zéro.
+
+---
+
+## 17. Synthèse — architecture et sécurité
+
+Cette section rassemble en une page ce que les sections 12 à 16 détaillent
+chronologiquement. Elle est destinée à une lecture d'ensemble.
+
+### 17.1 Architecture
+
+Trois services, avec une responsabilité unique chacun.
+
+```
+Navigateur ─> React (5173)      authentification, rien d'autre
+                 │ jeton de remise à usage unique, 60 s
+                 ▼
+           Streamlit (8501)     les 8 écrans
+                 │ jeton JWT porté à chaque appel
+                 ▼
+            FastAPI (8010)      autorisation + données
+                 ▼
+     alerts.db · security.db · parquet · modèle
+```
+
+Deux principes structurent l'ensemble.
+
+**Le dashboard ne lit plus aucune donnée directement** : tout passe par l'API, qui
+applique les règles (section 14.12).
+
+**Ces règles vivent dans un seul fichier**, `src/api/authz.py`, consulté aussi bien par
+l'API que par le dashboard. Une page qui n'y est pas déclarée est fermée par défaut
+(section 14.9).
+
+Ces deux principes résultent d'une correction, non d'une conception initiale : le
+cloisonnement était auparavant écrit deux fois, et c'est précisément ce qui avait laissé
+passer une faille — un client pouvait lire les 181 alertes via l'API pendant que le
+dashboard l'en empêchait (section 14.5).
+
+### 17.2 Sécurité
+
+| Couche | Mesures |
+|---|---|
+| **Authentification** | bcrypt ; JWT d'accès 15 min et de rafraîchissement 24 h avec rotation effective ; verrouillage après 5 tentatives **par IP et par compte** ; sessions à double délai, 30 min d'inactivité et 8 h absolu |
+| **Autorisation** | trois rôles contrôlés côté serveur avant tout rendu ; un client ne modifie que sa propre réponse sur sa propre alerte, un analyste ne peut pas la falsifier |
+| **Transport** | CSRF en double-submit ; CORS restreint et placé en couche la plus externe, pour qu'un 401 ou un 429 reste lisible ; 12 en-têtes de sécurité |
+| **Traçabilité** | journal persistant **scellé par chaînage d'empreintes** : toute modification ou suppression est détectée et localisée ; connexions, échecs, déconnexions, consultations avec leur périmètre, actions d'administration |
+| **Persistance** | sessions, verrouillages et révocations survivent au redémarrage, identifiants stockés hachés |
+
+### 17.3 Faiblesses relevées, puis traitées
+
+Les trois faiblesses identifiées dans cette synthèse ont été corrigées.
+
+#### Aucun secret dans le dépôt
+
+Les comptes vivaient dans un dictionnaire Python, mots de passe en clair au milieu du
+code — donc versionnés, donc présents dans l'historique Git même après suppression.
+
+Un registre persistant (`src/db/user_store.py`) les stocke désormais en base, hachés par
+bcrypt. Les mots de passe d'amorçage sont lus dans `.env`, ignoré par git ; un mot de
+passe absent est **généré aléatoirement, écrit dans ce fichier et signalé dans les
+logs**. Le code ne contient plus que le nom de la variable d'environnement.
+
+Conséquence pour l'administration : modifier un rôle, désactiver un compte ou
+réinitialiser un mot de passe **persiste** désormais, là où ces actions ne vivaient qu'en
+mémoire du processus et disparaissaient au redémarrage.
+
+Un test parcourt l'ensemble de `src/` et `dashboard/` pour vérifier qu'aucun mot de passe
+n'y figure, et les tests eux-mêmes lisent leurs identifiants depuis `.env`.
+
+#### Limitation de débit par utilisateur
+
+Le plafond était indexé sur l'adresse IP : derrière un proxy partagé, tous les
+utilisateurs présentent la même adresse et se bloquent mutuellement. La clé de comptage
+est désormais **l'utilisateur authentifié**, l'adresse ne servant que pour le trafic
+anonyme :
+
+```python
+def cle_de_debit(request):
+    entete = request.headers.get("Authorization", "")
+    if entete.startswith("Bearer "):
+        payload = jwt.decode(entete[7:], SECRET_KEY, ...)
+        if payload.get("sub"):
+            return f"user:{payload['sub']}"
+    return f"ip:{_get_client_ip(request)}"
+```
+
+Vérifié : deux utilisateurs authentifiés depuis la même adresse disposent chacun de leur
+quota (599 restantes pour l'un comme pour l'autre), tandis que le trafic anonyme partage
+un compteur par adresse. Un jeton invalide retombe sur l'adresse.
+
+L'en-tête `X-RateLimit-Reset`, qui renvoyait l'instant courant — donc une valeur toujours
+périmée —, indique maintenant la fin réelle de la fenêtre glissante.
+
+#### HTTPS
+
+L'API ne chiffre toujours rien par elle-même : c'est le rôle d'une terminaison TLS en
+amont. Elle peut désormais **refuser le trafic en clair** lorsque `ENFORCE_HTTPS=1`, et
+continue de signaler au démarrage qu'elle tourne en HTTP lorsque ce n'est pas le cas.
+
+#### Ce qui reste
+
+Le scellement du journal rend la falsification **détectable, non impossible** : quelqu'un
+disposant d'un accès complet en écriture pourrait recalculer toute la chaîne. Une
+protection forte supposerait un journal externalisé en écriture seule, ou un ancrage
+périodique signé.
+
+Les compteurs de limitation de débit restent en mémoire du processus : ils ne sont ni
+persistés ni partagés entre instances.
+
+Cinq tests supplémentaires couvrent ces renforcements, portant la suite à **86 tests**.
+
+---
+
+## 18. Conclusion
+
+La Phase 2 du projet FraudScore a permis de passer d'une conception théorique à une plateforme fonctionnelle et sécurisée :
+
+- **Dashboard professionnel** : 8 pages — dont la supervision et l'espace client — avec un design system cohérent (warm beige/gold), des KPI sparklines, des heatmaps, des graphes interactifs et un assistant d'analyse
+- **Pipeline ML** : 4 modèles entraînés avec validation croisée, stacking et explicabilité SHAP, puis **réentraînés sans la famille de variables fuitée** (AUC-PR 0,801, section 15.6)
+- **API sécurisée** : 17 mesures de sécurité Cloudflare implémentées (JWT, CSRF, rate limiting, brute force protection, security headers, HSTS, session management, input sanitization, CORS restrictif, etc.)
+- **Responsive design** : 4 breakpoints assurant une utilisation sur desktop, tablette et mobile
+- **Renommage** : transition de FraudGuard vers FraudScore sur l'ensemble de la codebase
+- **Contrôle d'accès par rôle** : trois profils (administrateur, analyste, client) aux périmètres de données disjoints, contrôlés côté serveur et non à l'affichage
+- **Journal d'audit scellé** : chaînage par empreinte rendant toute altération détectable, avec purge consignée
+- **Architecture hybride React / Streamlit** : React porte l'authentification, Streamlit les sept écrans d'analyse, reliés par une remise de session à usage unique
+- **Suite de tests** : **86 tests** couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
+- **Autorisation centralisée** : les règles vivent dans un module unique (`src/api/authz.py`) et le dashboard lit ses données **via l'API**, de sorte que le cloisonnement ne soit plus écrit deux fois (sections 14.9 et 14.12)
+- **État de sécurité persisté** : sessions, verrouillages, jetons révoqués et journal d'audit survivent au redémarrage, identifiants stockés hachés
+- **Analyse critique du modèle** : identification et quantification d'une fuite structurelle du générateur PaySim, avec proposition d'une performance réaliste
+
+### Enseignements méthodologiques
+
+Trois constats dépassent le cadre technique de ce projet.
+
+**Des métriques parfaites sont un signal d'alerte, pas un résultat.** Les 1,000 obtenus
+par les quatre modèles ne mesuraient pas une capacité de détection mais une règle du
+simulateur. Sans l'ablation menée en section 15, le rapport aurait présenté comme
+performance ce qui n'était qu'un artefact de génération des données.
+
+**Une mesure de sécurité déclarée n'est pas une mesure de sécurité effective.** L'audit a
+montré que la révocation de jetons, la rotation du jeton de rafraîchissement et la
+déconnexion existaient dans le code sans produire aucun effet. Seule une vérification
+empirique, requête par requête, a permis de les distinguer des mesures réellement
+actives.
+
+**Une piste bien argumentée peut être fausse ; seule la mesure tranche.** Le réseau de
+neurones sur graphe était recommandé par trois arguments solides. Prototypé, il obtient
+0,379 d'AUC-PR contre 0,801 pour XGBoost — parce que 94,8 % des comptes de PaySim
+n'apparaissent qu'une fois et qu'il n'existe donc aucun voisinage à propager. Trente
+secondes d'entraînement ont évité des semaines d'impasse (section 15.9).
+
+**Certains défauts ne se révèlent que dans l'environnement réel.** Les tests en ligne de
+commande validaient intégralement une chaîne d'authentification que le navigateur
+refusait, pour deux raisons — politique `SameSite` et ordre des middlewares — qu'aucun
+test hors navigateur ne pouvait exposer.
+
+### Perspectives
+
+- **Déploiement** : containerisation Docker, CI/CD, déploiement cloud (Azure/AWS)
+- **Données temps réel** : intégration Kafka/Redis pour le streaming de transactions
+- **Modèle GNN** : *écarté sur ces données* (section 15.9) ; pertinent en revanche sur des données bancaires réelles, où le graphe est dense et persistant
+- **Monitoring** : Grafana + Prometheus pour le suivi des performances du modèle en production
+- **Redis** : les sessions, verrouillages, révocations et le journal d'audit sont désormais persistés en SQLite (sections 14.6 et 14.9) ; Redis reste pertinent pour le partage entre plusieurs instances et l'expiration native
+
+### Travaux prioritaires
+
+Par ordre de criticité pour la suite du projet :
+
+1. **Renouvellement automatique du jeton côté React et côté dashboard** — le jeton d'accès expire en 15 minutes et aucun des deux clients ne traite le code 401 ; le jeton de rafraîchissement existe et sa rotation fonctionne, il manque l'interception (sections 13.7 et 14.12)
+2. **Limitation de débit par utilisateur plutôt que par IP** — derrière un proxy partagé, le plafond devient collectif ; le passage du dashboard par l'API a rendu ce point concret (section 14.12)
+3. **Portage progressif des écrans restants en React**, en s'appuyant sur les composants déjà écrits (section 13.6)
+4. **Terminaison TLS** devant l'API, aujourd'hui signalée au démarrage mais non assurée (section 14.9)
+5. **Registre d'utilisateurs persisté** — `_USERS` reste en mémoire, et les mots de passe par défaut figurent en clair dans le code
+
+Les travaux suivants, inscrits ici dans les versions précédentes, sont **achevés** :
+reconstruction de l'échantillon autour de comptes actifs (12.7), persistance de l'état de
+sécurité et journal d'audit (14.6 et 14.9), rapatriement de la suite de tests (16.1),
+centralisation de l'autorisation (14.9) et migration du dashboard vers l'API (14.12).

@@ -1,0 +1,179 @@
+/* Reprend a l'identique l'ecran de connexion Streamlit, sans les contournements
+   de DOM qu'il imposait (plus de !important, plus de selecteurs data-testid). */
+
+.auth-page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 24px;
+}
+
+.auth-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.auth-logo {
+    width: 58px;
+    height: 58px;
+    border-radius: 16px;
+    background: var(--gold-gradient);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--shadow-gold);
+}
+
+.auth-title { text-align: center; }
+
+.auth-name {
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: -0.6px;
+    line-height: 1;
+}
+
+.auth-name em { font-style: normal; color: var(--gold-dark); }
+
+/* ── S anime de FraudScore ─────────────────────────────────
+   Le S est agrandi, degrade or, et balaye par un reflet. Il entre en scene
+   au chargement puis le reflet se repete lentement. */
+.auth-s {
+    display: inline-block;
+    font-size: 1.5em;
+    line-height: 0.75;
+    font-weight: 900;
+    vertical-align: -0.06em;
+    /* inline-block ajoute des approches laterales : on les compense
+       pour que le S reste colle a "core". */
+    margin: 0 -0.055em 0 -0.025em;
+    background: linear-gradient(100deg,
+        #b8942e 0%, #d4b050 28%, #fff4d2 46%, #d4b050 64%, #9a7a1c 100%);
+    background-size: 280% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: s-entree 900ms cubic-bezier(.2, .9, .25, 1.2) both,
+               s-reflet 4.5s ease-in-out 900ms infinite;
+}
+
+@keyframes s-entree {
+    0%   { opacity: 0; transform: translateY(10px) scale(.55) rotate(-14deg); }
+    60%  { opacity: 1; transform: translateY(0) scale(1.14) rotate(3deg); }
+    100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+
+@keyframes s-reflet {
+    0%, 100% { background-position: 100% 0; }
+    45%      { background-position: 0 0; }
+}
+
+/* Accessibilite : pas d'animation pour qui la refuse. */
+@media (prefers-reduced-motion: reduce) {
+    .auth-s { animation: none; background-position: 0 0; }
+}
+
+.auth-sub {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1.4px;
+    margin-top: 7px;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 22px 24px;
+    box-shadow: var(--shadow-card);
+    display: flex;
+    flex-direction: column;
+}
+
+.auth-card-head { font-size: 15px; font-weight: 700; }
+
+.auth-card-sub {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    font-style: italic;
+    margin: 2px 0 14px;
+}
+
+.auth-card label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+}
+
+.auth-card input {
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--text-primary);
+    padding: 9px 12px;
+    margin-bottom: 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    outline: none;
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.auth-card input::placeholder { color: var(--text-muted); }
+
+.auth-card input:focus {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.15);
+}
+
+.auth-card button {
+    min-height: 42px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #d4b050 0%, #b8942e 100%);
+    border: none;
+    border-radius: var(--radius-sm);
+    box-shadow: 0 2px 8px rgba(201, 168, 76, 0.28);
+    cursor: pointer;
+    transition: background .15s ease, box-shadow .15s ease;
+}
+
+.auth-card button:hover:not(:disabled) {
+    background: linear-gradient(135deg, #c09a3c 0%, #9a7a1c 100%);
+    box-shadow: 0 3px 12px rgba(154, 122, 28, 0.32);
+}
+
+.auth-card button:disabled {
+    background: var(--border);
+    color: var(--text-muted);
+    box-shadow: none;
+    cursor: not-allowed;
+}
+
+.auth-error {
+    font-size: 12.5px;
+    color: var(--danger);
+    background: rgba(197, 48, 48, 0.06);
+    border: 1px solid rgba(197, 48, 48, 0.25);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    margin-bottom: 14px;
+}
+
+.auth-foot {
+    font-size: 10.5px;
+    color: var(--text-muted);
+}
+
+.auth-foot b { color: var(--text-secondary); font-weight: 600; }

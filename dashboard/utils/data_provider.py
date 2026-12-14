@@ -1,8 +1,9 @@
-"""Provide transaction and alert data to the dashboard.
+"""Acces aux donnees du dashboard, par l'API.
 
-If a trained model and processed sample exist, serve real scored data.
-Otherwise fall back to mock_data for demo mode.
-Alerts are persisted in SQLite so they survive Streamlit refreshes.
+Le dashboard lisait auparavant le parquet et SQLite directement, ce qui
+obligeait a redefinir le cloisonnement par role de son cote. Tout passe
+desormais par FastAPI : l'autorisation est appliquee a un seul endroit, et le
+dashboard ne voit que ce que l'API accepte de lui servir.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ sys.path.insert(0, str(_BASE))
 
 import numpy as np
 import pandas as pd
+import requests
+import streamlit as st
 
 from src.logging_config import setup_logging
 
@@ -28,124 +31,93 @@ _PROCESSED_DIR = _BASE / "data" / "processed"
 _SAMPLE_PATH = _PROCESSED_DIR / "dashboard_sample.parquet"
 _MODEL_PATH = _MODELS_DIR / "best_model.joblib"
 
-from src.db.database import AlertDatabase
 
-_db = AlertDatabase(_BASE / "data" / "alerts.db")
-
-
-RISK_COLOR = {"ELEVE": "#ef4444", "MODERE": "#f59e0b", "FAIBLE": "#22c55e"}
-RISK_BG = {"ELEVE": "#fef2f2", "MODERE": "#fffbeb", "FAIBLE": "#f0fdf4"}
+RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#c9a84c", "FAIBLE": "#48bb78"}
+RISK_BG = {"ELEVE": "#fde8e8", "MODERE": "#fdf8ef", "FAIBLE": "#f0f9f1"}
 
 
 def model_available() -> bool:
     return _MODEL_PATH.exists() and _SAMPLE_PATH.exists()
 
 
-_TX: pd.DataFrame | None = None
-_AL: pd.DataFrame | None = None
+
+API_URL = os.getenv("FRAUDSCORE_API_URL", "http://localhost:8010")
 
 
-def _load_real_data() -> pd.DataFrame:
-    log.info("Loading real data from %s", _SAMPLE_PATH.name)
-    df = pd.read_parquet(_SAMPLE_PATH)
-
-    for col in df.select_dtypes("category").columns:
-        df[col] = df[col].cat.remove_unused_categories()
-
-    expected = [
-        "id", "step", "timestamp", "type", "amount",
-        "nameOrig", "nameDest", "oldbalanceOrg", "newbalanceOrig",
-        "oldbalanceDest", "newbalanceDest", "isFraud", "ml_score", "risk_level",
-    ]
-    for col in expected:
-        if col not in df.columns:
-            if col == "id":
-                df["id"] = [f"TX-{i}" for i in range(len(df))]
-            elif col == "timestamp":
-                from datetime import datetime, timedelta
-                base = datetime(2024, 1, 1)
-                df["timestamp"] = df["step"].apply(lambda s: base + timedelta(hours=int(s)))
-            elif col == "risk_level":
-                df["risk_level"] = pd.cut(
-                    df["ml_score"],
-                    bins=[-0.01, 0.50, 0.80, 1.01],
-                    labels=["FAIBLE", "MODERE", "ELEVE"],
-                ).astype(str)
-            else:
-                df[col] = 0
-
-    df["step"] = df["step"].astype("int64")
-    df["isFraud"] = df["isFraud"].astype("int64")
-    for c in ["amount", "oldbalanceOrg", "newbalanceOrig", "oldbalanceDest", "newbalanceDest", "ml_score"]:
-        if c in df.columns:
-            df[c] = df[c].astype("float64")
-
-    log.info("Loaded %d transactions (%.1f MB)", len(df), df.memory_usage(deep=True).sum() / 1e6)
-    return df[expected].copy()
+def _appel(chemin: str, jeton: str) -> dict:
+    r = requests.get(f"{API_URL}{chemin}",
+                     headers={"Authorization": f"Bearer {jeton}"}, timeout=30)
+    r.raise_for_status()
+    return r.json()
 
 
-def _build_alerts(df: pd.DataFrame) -> pd.DataFrame:
-    suspicious = df[df["risk_level"].isin(["ELEVE", "MODERE"])].copy()
-    n = len(suspicious)
-    if n == 0:
-        return pd.DataFrame()
+@st.cache_data(ttl=120, show_spinner=False)
+def _transactions_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
+    """Cache par (role, compte) : deux roles ne partagent jamais un cache.
 
-    rng = np.random.default_rng(42)
-    statuses = ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"]
-    probs = np.array([0.45, 0.25, 0.20, 0.10])
-    analysts = ["A.Benali", "S.Ould", "F.Mansouri", None]
+    Le jeton est prefixe d'un underscore pour que Streamlit ne l'inclue pas
+    dans la cle de cache — sinon chaque reconnexion invaliderait tout.
+    """
+    d = _appel("/transactions?limit=20000", _jeton)
+    df = pd.DataFrame(d["transactions"])
+    if not df.empty:
+        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        for c in ["amount", "oldbalanceOrg", "newbalanceOrig",
+                  "oldbalanceDest", "newbalanceDest", "ml_score"]:
+            if c in df.columns:
+                df[c] = df[c].astype("float64")
+        df["step"] = df["step"].astype("int64")
+        df["isFraud"] = df["isFraud"].astype("int64")
+    return df
 
-    alerts = suspicious[["id", "risk_level", "amount", "nameOrig", "nameDest",
-                          "ml_score", "type", "step", "timestamp"]].rename(
-        columns={"id": "tx_id"}).reset_index(drop=True)
-    alerts.insert(0, "alert_id", [f"ALT-{1000 + i}" for i in range(n)])
-    alerts["status"] = rng.choice(statuses, size=n, p=probs / probs.sum())
-    alerts["analyst"] = rng.choice(analysts, size=n)
-    alerts["comment"] = ""
-    return alerts
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _alertes_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
+    d = _appel("/alerts?limit=5000", _jeton)
+    return pd.DataFrame(d["alerts"])
+
+
+def _contexte() -> tuple[str, str, str]:
+    from utils.auth import api_token, current_user
+
+    u = current_user() or {}
+    return u.get("role", ""), u.get("account", ""), api_token()
 
 
 def get_transactions() -> pd.DataFrame:
-    global _TX
-    if _TX is None:
-        if model_available():
-            log.info("Mode ML actif — chargement des données réelles")
-            _TX = _load_real_data()
-        else:
-            log.info("Mode démo — génération de données simulées")
-            from utils.mock_data import generate_transactions
-            _TX = generate_transactions(400)
-    return _TX.copy()
+    """Transactions du perimetre de l'utilisateur, servies par l'API.
+
+    Le dashboard ne lit plus les fichiers directement : l'autorisation est
+    appliquee une seule fois, cote serveur (section 14.12 du rapport).
+    """
+    role, compte, jeton = _contexte()
+    if not jeton:
+        return pd.DataFrame()
+    return _transactions_api(role, compte, jeton)
 
 
 def get_alerts() -> pd.DataFrame:
-    global _AL
-    if _AL is not None:
-        return _AL.copy()
-
-    if model_available() and _db.count_alerts() == 0:
-        log.info("No alerts in DB — seeding from transactions")
-        alerts_df = _build_alerts(get_transactions())
-        _db.insert_alerts(alerts_df.to_dict("records"))
-        log.info("Seeded %d alerts into database", len(alerts_df))
-
-    if _db.count_alerts() > 0:
-        _AL = pd.DataFrame(_db.get_alerts(limit=5000))
-        log.info("Loaded %d alerts from database", len(_AL))
-    else:
-        _AL = _build_alerts(get_transactions())
-        log.info("Generated %d alerts (mock mode)", len(_AL))
-
-    return _AL.copy()
+    role, compte, jeton = _contexte()
+    if not jeton:
+        return pd.DataFrame()
+    return _alertes_api(role, compte, jeton)
 
 
 def update_alert(alert_id: str, updates: dict) -> bool:
-    global _AL
-    result = _db.update_alert(alert_id, updates)
-    if result:
-        _AL = None
-    return result
+    """Mise a jour via l'API : elle seule decide si l'appelant en a le droit."""
+    role, compte, jeton = _contexte()
+    if not jeton:
+        return False
+    r = requests.patch(f"{API_URL}/alerts/{alert_id}", json=updates,
+                       headers={"Authorization": f"Bearer {jeton}"}, timeout=15)
+    if r.status_code == 200:
+        _alertes_api.clear()
+        return True
+    log.warning("Mise a jour refusee (%s) pour %s", r.status_code, alert_id)
+    return False
 
 
 def get_alert_stats() -> dict:
-    return _db.get_stats()
+    """Statistiques servies par l'API, donc deja restreintes au perimetre."""
+    role, compte, jeton = _contexte()
+    return _appel("/stats", jeton) if jeton else {}

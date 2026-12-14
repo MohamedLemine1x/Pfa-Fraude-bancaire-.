@@ -1,4 +1,4 @@
-"""SQLite persistence for FraudGuard alerts."""
+"""SQLite persistence for FraudScore alerts."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     status     TEXT DEFAULT 'EN_ATTENTE',
     analyst    TEXT,
     comment    TEXT DEFAULT '',
+    client_response TEXT DEFAULT '',
     created_at TEXT,
     updated_at TEXT
 );
@@ -57,6 +58,13 @@ class AlertDatabase:
     def init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Migration des bases creees avant l'ajout de la reponse client.
+            colonnes = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
+            if "client_response" not in colonnes:
+                conn.execute(
+                    "ALTER TABLE alerts ADD COLUMN client_response TEXT DEFAULT ''"
+                )
+                log.info("Colonne client_response ajoutee")
 
     def insert_alert(self, alert: dict[str, Any]) -> None:
         now = datetime.utcnow().isoformat()
@@ -138,7 +146,7 @@ class AlertDatabase:
         return [dict(r) for r in rows]
 
     def update_alert(self, alert_id: str, updates: dict[str, Any]) -> bool:
-        allowed = {"status", "analyst", "comment"}
+        allowed = {"status", "analyst", "comment", "client_response"}
         safe = {k: v for k, v in updates.items() if k in allowed}
         if not safe:
             return False
