@@ -50,6 +50,7 @@ class AlertResponse(BaseModel):
     status: str
     analyst: Optional[str] = None
     comment: str = ""
+    client_response: str = ""
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
@@ -58,6 +59,8 @@ class AlertUpdate(BaseModel):
     status: Optional[str] = None
     analyst: Optional[str] = None
     comment: Optional[str] = None
+    # Reponse du client sur une alerte le concernant (section 12.6).
+    client_response: Optional[str] = None
 
 
 class AlertListResponse(BaseModel):

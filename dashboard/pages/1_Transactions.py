@@ -6,9 +6,12 @@ import plotly.graph_objects as go
 import plotly.express as px
 from utils.data_provider import get_transactions, RISK_COLOR, RISK_BG
 from utils.style import GLOBAL_CSS, cl, sidebar_nav
+from utils.auth import require_auth
 
-st.set_page_config(page_title="Transactions — FraudGuard", layout="wide")
+st.set_page_config(page_title="Transactions — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
+
+require_auth(page="1_Transactions")
 
 with st.sidebar:
     sidebar_nav()
@@ -16,17 +19,29 @@ with st.sidebar:
 df = get_transactions()
 RISK_FR = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
 
-st.markdown('<div class="page-title">Transactions</div>', unsafe_allow_html=True)
-st.markdown('<div class="page-sub">Analyse et filtrage des transactions</div>', unsafe_allow_html=True)
+st.markdown('<div class="page-title">Transactions · Que se passe-t-il ?</div>', unsafe_allow_html=True)
+st.markdown('<div class="page-sub">Analyse et filtrage des transactions par type, risque et montant</div>', unsafe_allow_html=True)
+
+TOUS_TYPES = sorted(df["type"].unique())
+TOUS_RISQUES = ["ELEVE", "MODERE", "FAIBLE"]
 
 with st.expander("Filtres avancés", expanded=True):
     fc1, fc2, fc3, fc4 = st.columns(4)
-    types_sel  = fc1.multiselect("Type", df["type"].unique(), default=list(df["type"].unique()))
-    risks_sel  = fc2.multiselect("Risque", ["ELEVE","MODERE","FAIBLE"], default=["ELEVE","MODERE","FAIBLE"],
+    types_sel  = fc1.multiselect("Type", TOUS_TYPES, default=TOUS_TYPES)
+    risks_sel  = fc2.multiselect("Risque", TOUS_RISQUES, default=TOUS_RISQUES,
                                  format_func=RISK_FR.get)
     amount_max = float(df["amount"].max())
     amt_range  = fc3.slider("Montant (€)", 0.0, amount_max, (0.0, amount_max), format="%.0f")
     search     = fc4.text_input("Recherche compte", placeholder="ex. C4460…").strip()
+
+# Un filtre vide signifie « aucune restriction », et non « rien afficher ».
+# Streamlit conserve l'etat des widgets d'une session a l'autre : une selection
+# vidée une fois restait vide aux visites suivantes, et la page semblait cassee
+# alors que seules les options avaient ete deselectionnees.
+if not types_sel:
+    types_sel = TOUS_TYPES
+if not risks_sel:
+    risks_sel = TOUS_RISQUES
 
 mask = (
     df["type"].isin(types_sel) &
@@ -56,8 +71,8 @@ for col, (cls, label, value) in zip(kc, [
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
 if empty:
-    st.info("Aucune transaction ne correspond à ces filtres. Élargissez le type, le niveau de risque, "
-            "la plage de montant ou la recherche.")
+    st.info("Aucune transaction ne correspond. Élargissez la plage de montant "
+            "ou modifiez la recherche de compte.", icon=":material/filter_alt_off:")
     st.stop()
 
 ca, cb = st.columns([3, 2])
@@ -75,7 +90,7 @@ with ca:
 with cb:
     st.markdown('<div class="sec-header">Score ML par type</div>', unsafe_allow_html=True)
     fig2 = px.box(filtered, x="type", y="ml_score", color="type",
-                  color_discrete_sequence=["#1a3a6b","#3b82f6","#60a5fa","#93c5fd","#bfdbfe"],
+                  color_discrete_sequence=["#9a7a1c","#c9a84c","#d4b050","#e8d9b0","#f5edda"],
                   labels={"ml_score":"Score ML","type":""})
     fig2.update_layout(**cl(height=230, showlegend=False))
     st.plotly_chart(fig2, use_container_width=True)
@@ -109,7 +124,7 @@ if sel and sel[0] < len(filtered):
     color = RISK_COLOR[row["risk_level"]]
     st.markdown(
         f'<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">'
-        f'<div style="font-size:17px;font-weight:700;color:#1a202c">{row["id"]}</div>'
+        f'<div style="font-size:17px;font-weight:700;color:#1a1a1a">{row["id"]}</div>'
         f'<span class="badge badge-{row["risk_level"].lower()}">{RISK_FR[row["risk_level"]]}</span>'
         f'</div>', unsafe_allow_html=True)
 
@@ -118,22 +133,22 @@ if sel and sel[0] < len(filtered):
         st.markdown(
             f'<div class="w-card">'
             f'<div class="kpi-label" style="color:#a0aec0">Transaction</div>'
-            f'<div style="font-size:13px;line-height:1.9;color:#4a5568;margin-top:4px">'
-            f'<b style="color:#2d3748">Type</b> : {row["type"]}<br>'
-            f'<b style="color:#2d3748">Montant</b> : {row["amount"]:,.2f} €<br>'
-            f'<b style="color:#2d3748">Step</b> : {row["step"]}<br>'
-            f'<b style="color:#2d3748">Date</b> : {row["timestamp"].strftime("%d/%m/%Y %H:%M")}'
+            f'<div style="font-size:13px;line-height:1.9;color:#6b6560;margin-top:4px">'
+            f'<b style="color:#2d2a26">Type</b> : {row["type"]}<br>'
+            f'<b style="color:#2d2a26">Montant</b> : {row["amount"]:,.2f} €<br>'
+            f'<b style="color:#2d2a26">Step</b> : {row["step"]}<br>'
+            f'<b style="color:#2d2a26">Date</b> : {row["timestamp"].strftime("%d/%m/%Y %H:%M")}'
             f'</div></div>', unsafe_allow_html=True)
     with d2:
         delta_o = row["newbalanceOrig"] - row["oldbalanceOrg"]
         st.markdown(
             f'<div class="w-card">'
             f'<div class="kpi-label" style="color:#a0aec0">Compte émetteur</div>'
-            f'<div style="font-size:13px;line-height:1.9;color:#4a5568;margin-top:4px">'
+            f'<div style="font-size:13px;line-height:1.9;color:#6b6560;margin-top:4px">'
             f'<code style="font-size:11px">{row["nameOrig"]}</code><br>'
-            f'<b style="color:#2d3748">Avant</b> : {row["oldbalanceOrg"]:,.0f} €<br>'
-            f'<b style="color:#2d3748">Après</b> : {row["newbalanceOrig"]:,.0f} €<br>'
-            f'<b style="color:#2d3748">Variation</b> : <span style="color:{"#e53e3e" if delta_o<0 else "#38a169"}">'
+            f'<b style="color:#2d2a26">Avant</b> : {row["oldbalanceOrg"]:,.0f} €<br>'
+            f'<b style="color:#2d2a26">Après</b> : {row["newbalanceOrig"]:,.0f} €<br>'
+            f'<b style="color:#2d2a26">Variation</b> : <span style="color:{"#c53030" if delta_o<0 else "#38a169"}">'
             f'{delta_o:+,.0f} €</span>'
             f'</div></div>', unsafe_allow_html=True)
     with d3:
@@ -142,6 +157,6 @@ if sel and sel[0] < len(filtered):
             f'<div class="kpi-label" style="color:#a0aec0">Score de risque</div>'
             f'<div style="margin-top:8px">'
             f'<div style="font-size:28px;font-weight:700;color:{color}">{row["ml_score"]:.3f}</div>'
-            f'<div style="font-size:13px;color:#718096;margin-top:4px">'
-            f'Fraude confirmée : <b style="color:#2d3748">{"Oui" if row["isFraud"] else "Non"}</b>'
+            f'<div style="font-size:13px;color:#9a938b;margin-top:4px">'
+            f'Fraude confirmée : <b style="color:#2d2a26">{"Oui" if row["isFraud"] else "Non"}</b>'
             f'</div></div></div>', unsafe_allow_html=True)

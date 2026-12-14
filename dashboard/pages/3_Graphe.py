@@ -11,39 +11,42 @@ import streamlit as st
 
 from utils.data_provider import get_transactions
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
+from utils.auth import require_auth
 
-st.set_page_config(page_title="Graphe — FraudGuard", layout="wide")
+st.set_page_config(page_title="Graphe — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
+
+require_auth(page="3_Graphe")
 with st.sidebar:
     sidebar_nav()
 
 html("""
 <style>
-.pt-card { background:#fff; border:1px solid #e8ecf0; border-radius:12px; padding:13px 14px; margin-bottom:10px; }
+.pt-card { background:#fff; border:1px solid #e5dfd4; border-radius:12px; padding:13px 14px; margin-bottom:10px; }
 .pt-head { display:flex; align-items:center; gap:10px; }
 .pt-icon { width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center;
            font-size:15px; flex-shrink:0; }
-.pt-title { font-size:13px; font-weight:700; color:#2d3748; }
-.pt-desc { font-size:11px; color:#718096; margin-top:1px; }
+.pt-title { font-size:13px; font-weight:700; color:#2d2a26; }
+.pt-desc { font-size:11px; color:#9a938b; margin-top:1px; }
 .pt-count { margin-left:auto; font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
-.pt-item { font-family:'JetBrains Mono',monospace; font-size:10.5px; color:#4a5568; background:#f7fafc;
-           border:1px solid #edf2f7; border-radius:6px; padding:4px 7px; margin-top:6px;
+.pt-item { font-family:'JetBrains Mono',monospace; font-size:10.5px; color:#6b6560; background:#faf7f2;
+           border:1px solid #e5dfd4; border-radius:6px; padding:4px 7px; margin-top:6px;
            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.pt-empty { font-size:11px; color:#a0aec0; margin-top:6px; font-style:italic; }
+.pt-empty { font-size:11px; color:#9a938b; margin-top:6px; font-style:italic; }
 .acc-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:4px 0 12px; }
-.acc-id { font-family:'JetBrains Mono',monospace; font-size:17px; font-weight:700; color:#1a202c; }
+.acc-id { font-family:'JetBrains Mono',monospace; font-size:17px; font-weight:700; color:#1a1a1a; }
 .role-chip { font-size:11px; font-weight:600; padding:3px 10px; border-radius:999px; }
 </style>
 """)
 
 RISK_RANK = {"FAIBLE": 0, "MODERE": 1, "ELEVE": 2}
-RISK_COLOR = {"ELEVE": "#e53e3e", "MODERE": "#ed8936", "FAIBLE": "#4299e1"}
+RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#c9a84c", "FAIBLE": "#9a938b"}
 RISK_LABEL = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
 ROLES = {
-    "cycle":   ("Cycle",         "#805ad5", "#efe9fb", "🔁", "L'argent revient à son point de départ"),
-    "fan_out": ("Dispersion",    "#d53f8c", "#fde8f1", "📤", "Un compte envoie vers ≥ 4 comptes (mules)"),
-    "fan_in":  ("Concentration", "#dd6b20", "#fdf0e3", "📥", "≥ 4 comptes envoient vers un seul"),
-    "transit": ("Transit",       "#319795", "#e3f6f5", "🔀", "Ressort ce qui entre (± 20 %)"),
+    "cycle":   ("Cycle",         "#805ad5", "#f3eefc", "&#x21bb;", "L'argent revient a son point de depart"),
+    "fan_out": ("Dispersion",    "#c53030", "#fde8e8", "&#x2192;", "Un compte envoie vers &ge; 4 comptes (mules)"),
+    "fan_in":  ("Concentration", "#c9a84c", "#fdf8ef", "&#x2190;", "&ge; 4 comptes envoient vers un seul"),
+    "transit": ("Transit",       "#1a1a1a", "#f2ede5", "&#x21c4;", "Ressort ce qui entre (&plusmn; 20 %)"),
 }
 
 
@@ -59,9 +62,8 @@ df = get_transactions()
 
 # ── Header ──
 html("""
-<div class="page-title">Graphe transactionnel</div>
-<div class="page-sub">Réseau de comptes G = (V, E) · chaque nœud est un compte, chaque arête un flux d'argent agrégé ·
-détection automatique des schémas de blanchiment</div>
+<div class="page-title">Graphe transactionnel · Ou circule l'argent suspect ?</div>
+<div class="page-sub">Reseau de comptes G = (V, E) · detection automatique des schemas de blanchiment</div>
 """)
 
 # ── Filters ──
@@ -227,7 +229,7 @@ for u, v, d in G.edges(data=True):
 
 for (risk, width), (gx, gy) in sorted(groups.items(), key=lambda kv: RISK_RANK[kv[0][0]]):
     alpha = 0.35 if risk == "FAIBLE" else 0.7
-    rgb = {"ELEVE": "229,62,62", "MODERE": "237,137,54", "FAIBLE": "113,128,150"}[risk]
+    rgb = {"ELEVE": "197,48,48", "MODERE": "201,168,76", "FAIBLE": "154,147,139"}[risk]
     fig.add_trace(go.Scatter(x=gx, y=gy, mode="lines", hoverinfo="skip", showlegend=False,
                              line=dict(color=f"rgba({rgb},{alpha})", width=width)))
 
@@ -241,7 +243,7 @@ fig.add_trace(go.Scatter(
     x=[pos[n][0] for n in halo], y=[pos[n][1] for n in halo], mode="markers",
     hoverinfo="skip", showlegend=False,
     marker=dict(size=[30 + 30 * np.sqrt(vol[n] / max_vol) for n in halo],
-                color="rgba(229,62,62,0.12)", line_width=0),
+                color="rgba(197,48,48,0.12)", line_width=0),
 ))
 
 
@@ -261,7 +263,7 @@ fig.add_trace(go.Scatter(
     x=[pos[n][0] for n in nodes], y=[pos[n][1] for n in nodes],
     mode="markers+text", showlegend=False,
     text=[short(n) if roles.get(n) else "" for n in nodes],
-    textposition="top center", textfont=dict(size=9.5, color="#4a5568"),
+    textposition="top center", textfont=dict(size=9.5, color="#6b6560"),
     customdata=nodes,
     hovertemplate="%{hovertext}<extra></extra>", hovertext=[hover(n) for n in nodes],
     marker=dict(
@@ -278,7 +280,7 @@ legend_items = [
     ("Risque modéré", dict(color=RISK_COLOR["MODERE"], size=11)),
     ("Risque faible", dict(color=RISK_COLOR["FAIBLE"], size=11)),
     ("Membre d'un cycle", dict(color="white", size=11, line=dict(color="#805ad5", width=3))),
-    ("Commerçant", dict(color="#a0aec0", size=10, symbol="square")),
+    ("Commerçant", dict(color="#9a938b", size=10, symbol="square")),
 ]
 for name, marker in legend_items:
     fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name, marker=marker))
@@ -286,7 +288,7 @@ for name, marker in legend_items:
 fig.update_layout(**cl(
     height=620,
     margin=dict(l=8, r=8, t=8, b=40),
-    plot_bgcolor="#fbfcfe",
+    plot_bgcolor="#faf7f2",
     xaxis=dict(visible=False),
     yaxis=dict(visible=False, scaleanchor="x"),
     annotations=annotations,
@@ -303,7 +305,7 @@ with c_graph:
         event = st.plotly_chart(fig, use_container_width=True, theme=None, key="tx_graph",
                                 on_select="rerun", selection_mode="points",
                                 config={"scrollZoom": True, "displaylogo": False})
-        html('<div style="font-size:11.5px;color:#718096;padding:0 6px 4px">'
+        html('<div style="font-size:11.5px;color:#9a938b;padding:0 6px 4px">'
              'Molette pour zoomer · glisser pour se déplacer · survol d\'une flèche pour le détail du flux · '
              '<b>clic sur un nœud pour l\'inspecter</b></div>')
 
@@ -349,7 +351,7 @@ if st.session_state.get("inspect_acc") not in nodes:
     st.session_state["inspect_acc"] = ranked_nodes[0]
 
 st.write("")
-tab_inspect, tab_central, tab_time = st.tabs(["🔎  Inspecteur de compte", "📊  Centralité", "⏱  Chronologie"])
+tab_inspect, tab_central, tab_time = st.tabs(["Inspecteur de compte", "Centralite", "Chronologie"])
 
 with tab_inspect:
     acc = st.selectbox("Compte à inspecter", ranked_nodes, key="inspect_acc",
@@ -402,7 +404,7 @@ with tab_central:
         "Sortant": [G.out_degree(n) for n in nodes],
         "Volume": [vol[n] for n in nodes],
     }).sort_values("PageRank", ascending=False).head(15)
-    html('<div style="font-size:12px;color:#718096;margin-bottom:8px">'
+    html('<div style="font-size:12px;color:#9a938b;margin-bottom:8px">'
          '<b>PageRank</b> : comptes vers lesquels l\'argent converge · '
          '<b>Intermédiarité</b> : comptes par lesquels l\'argent transite (typique des mules)</div>')
     st.dataframe(
@@ -417,7 +419,7 @@ with tab_central:
     )
 
 with tab_time:
-    html('<div style="font-size:12px;color:#718096;margin-bottom:4px">'
+    html('<div style="font-size:12px;color:#9a938b;margin-bottom:4px">'
          'Chaque point est une transaction du graphe affiché · les schémas de blanchiment apparaissent '
          'comme des rafales de transactions rapprochées dans le temps</div>')
     tl = sub[sub["nameOrig"].isin(nodes) & sub["nameDest"].isin(nodes)].copy()
@@ -437,7 +439,7 @@ with tab_time:
     fig_t.update_layout(**cl(
         height=340,
         legend=dict(orientation="h", y=1.08, x=0),
-        xaxis=dict(title="Step (heure simulée)", showgrid=True, gridcolor="#edf2f7"),
-        yaxis=dict(title="Montant (€, échelle log)", type="log", gridcolor="#edf2f7"),
+        xaxis=dict(title="Step (heure simulée)", showgrid=True, gridcolor="#f2ede5"),
+        yaxis=dict(title="Montant (€, échelle log)", type="log", gridcolor="#f2ede5"),
     ))
     st.plotly_chart(fig_t, use_container_width=True, theme=None)

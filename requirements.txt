@@ -13,7 +13,11 @@ scipy>=1.11.0
 
 # Graph Analysis
 networkx>=3.1
+node2vec>=0.4.6
 # torch-geometric  # installer séparément selon CUDA
+
+# Explainability
+shap>=0.43.0
 
 # Visualization
 matplotlib>=3.7.0
@@ -27,6 +31,11 @@ streamlit>=1.28.0
 fastapi>=0.104.0
 uvicorn>=0.24.0
 pydantic>=2.5.0
+
+# Security
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.0.0
 
 # Serialization / IO
 pyarrow>=14.0.0

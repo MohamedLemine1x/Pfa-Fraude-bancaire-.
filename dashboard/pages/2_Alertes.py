@@ -6,9 +6,12 @@ import streamlit as st
 import plotly.graph_objects as go
 from utils.data_provider import get_alerts, update_alert, model_available, RISK_COLOR
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
+from utils.auth import require_auth
 
-st.set_page_config(page_title="Alertes — FraudGuard", layout="wide")
+st.set_page_config(page_title="Alertes — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
+
+require_auth(page="2_Alertes")
 
 with st.sidebar:
     sidebar_nav()
@@ -17,8 +20,8 @@ if "alerts" not in st.session_state:
     st.session_state.alerts = get_alerts()
 al = st.session_state.alerts
 
-st.markdown('<div class="page-title">Gestion des alertes</div>', unsafe_allow_html=True)
-st.markdown('<div class="page-sub">Traitement et investigation des alertes de fraude</div>',
+st.markdown('<div class="page-title">Alertes · Que faut-il traiter ?</div>', unsafe_allow_html=True)
+st.markdown('<div class="page-sub">Traitement et investigation des alertes de fraude par niveau et statut</div>',
             unsafe_allow_html=True)
 
 kc = st.columns(5)
@@ -39,21 +42,21 @@ for col, (cls, label, value) in zip(kc, [
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
 RISK_FR = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
-RISK_C = {"Élevé": "#e53e3e", "Modéré": "#ed8936", "Faible": "#48bb78"}
+RISK_C = {"Élevé": "#c53030", "Modéré": "#c9a84c", "Faible": "#48bb78"}
 STATUS_FR = {"EN_ATTENTE": "En attente", "EN_COURS": "En cours",
              "CONFIRME": "Confirmée", "FAUX_POSITIF": "Faux positif"}
-STATUS_C = {"En attente": "#a0aec0", "En cours": "#4299e1", "Confirmée": "#e53e3e", "Faux positif": "#48bb78"}
+STATUS_C = {"En attente": "#9a938b", "En cours": "#c9a84c", "Confirmée": "#c53030", "Faux positif": "#48bb78"}
 LEGEND = dict(orientation="h", x=0.5, xanchor="center", y=-0.2, yanchor="top", title="", traceorder="normal")
-AXIS = dict(linecolor="#e2e8f0", gridcolor="#edf2f7", tickfont=dict(size=10.5, color="#718096"),
-            title_font=dict(size=11.5, color="#4a5568"))
+AXIS = dict(linecolor="#e5dfd4", gridcolor="#f2ede5", tickfont=dict(size=10.5, color="#9a938b"),
+            title_font=dict(size=11.5, color="#6b6560"))
 
 plot = al.assign(Risque=al["risk_level"].map(RISK_FR), Statut=al["status"].map(STATUS_FR))
 levels = [r for r in ["Élevé", "Modéré", "Faible"] if r in set(plot["Risque"])]
 
 
 def chart_title(title, subtitle):
-    html(f'<div class="sec-header" style="margin:0">{title}</div>'
-         f'<div style="font-size:12px;color:#718096;margin:2px 0 4px">{subtitle}</div>')
+    html(f'<div class="section-q" style="font-size:14px">{title}</div>'
+         f'<div class="section-q-sub" style="margin-bottom:8px">{subtitle}</div>')
 
 
 ca, cb, cc = st.columns(3)
@@ -75,7 +78,7 @@ with ca:
             height=320, barmode="stack", bargap=0.38, legend=dict(LEGEND, y=-0.12),
             margin=dict(l=72, r=12, t=8, b=8),
             xaxis=dict(AXIS, showgrid=True),
-            yaxis=dict(AXIS, autorange="reversed", showgrid=False, tickfont=dict(size=12, color="#2d3748")),
+            yaxis=dict(AXIS, autorange="reversed", showgrid=False, tickfont=dict(size=12, color="#2d2a26")),
         ))
         st.plotly_chart(fig, use_container_width=True, theme=None)
 
@@ -92,9 +95,9 @@ with cb:
                 hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>"
                               "Score %{x:.2f} · %{y:,.0f} €<br>%{customdata[2]}<extra></extra>",
             )
-        fig2.add_vline(x=0.8, line=dict(color="#e53e3e", dash="dash", width=1.2))
+        fig2.add_vline(x=0.8, line=dict(color="#c53030", dash="dash", width=1.2))
         fig2.add_annotation(x=0.8, xref="x", y=1, yref="paper", text="seuil élevé", showarrow=False,
-                            xanchor="right", yanchor="top", xshift=-4, font=dict(size=10, color="#e53e3e"))
+                            xanchor="right", yanchor="top", xshift=-4, font=dict(size=10, color="#c53030"))
         fig2.update_layout(**cl(
             height=320, legend=LEGEND, margin=dict(l=78, r=12, t=8, b=8),
             xaxis=dict(AXIS, title="Score ML", range=[0.47, 1.0], showgrid=True, dtick=0.1),
@@ -117,7 +120,7 @@ with cc:
         fig3.update_layout(**cl(
             height=320, barmode="stack", bargap=0.3, legend=LEGEND,
             margin=dict(l=58, r=12, t=8, b=8),
-            xaxis=dict(AXIS, showgrid=False, tickangle=0, tickfont=dict(size=10, color="#4a5568"),
+            xaxis=dict(AXIS, showgrid=False, tickangle=0, tickfont=dict(size=10, color="#6b6560"),
                        tickvals=bands, ticktext=["<1k", "1–<br>10k", "10–<br>50k", "50–<br>100k", "100–<br>200k", ">200k"]),
             yaxis=dict(AXIS, title="Alertes", showgrid=True),
         ))
@@ -165,7 +168,7 @@ if sel and sel[0] < len(view):
     st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
     st.markdown(
         f'<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">'
-        f'<div style="font-size:17px;font-weight:700;color:#1a202c">{row["alert_id"]}</div>'
+        f'<div style="font-size:17px;font-weight:700;color:#1a1a1a">{row["alert_id"]}</div>'
         f'<span class="badge badge-{row["risk_level"].lower()}">{RISK_FR[row["risk_level"]]}</span>'
         f'</div>', unsafe_allow_html=True)
 
@@ -190,12 +193,12 @@ if sel and sel[0] < len(view):
     with right:
         st.markdown(
             f'<div class="w-card">'
-            f'<div class="kpi-label" style="color:#a0aec0">Détail de l\'alerte</div>'
-            f'<div style="font-size:13px;line-height:2;color:#4a5568;margin-top:6px">'
-            f'<b style="color:#2d3748">Transaction</b> : {row["tx_id"]}<br>'
-            f'<b style="color:#2d3748">Type</b> : {row["type"]}<br>'
-            f'<b style="color:#2d3748">Montant</b> : {row["amount"]:,.0f} €<br>'
-            f'<b style="color:#2d3748">Score ML</b> : <span style="color:{c};font-weight:700">{row["ml_score"]:.3f}</span><br>'
-            f'<b style="color:#2d3748">Émetteur</b> : <code style="font-size:11px">{row["nameOrig"]}</code><br>'
-            f'<b style="color:#2d3748">Dest.</b> : <code style="font-size:11px">{row["nameDest"]}</code>'
+            f'<div class="kpi-label" style="color:#9a938b">Détail de l\'alerte</div>'
+            f'<div style="font-size:13px;line-height:2;color:#6b6560;margin-top:6px">'
+            f'<b style="color:#2d2a26">Transaction</b> : {row["tx_id"]}<br>'
+            f'<b style="color:#2d2a26">Type</b> : {row["type"]}<br>'
+            f'<b style="color:#2d2a26">Montant</b> : {row["amount"]:,.0f} €<br>'
+            f'<b style="color:#2d2a26">Score ML</b> : <span style="color:{c};font-weight:700">{row["ml_score"]:.3f}</span><br>'
+            f'<b style="color:#2d2a26">Émetteur</b> : <code style="font-size:11px">{row["nameOrig"]}</code><br>'
+            f'<b style="color:#2d2a26">Dest.</b> : <code style="font-size:11px">{row["nameDest"]}</code>'
             f'</div></div>', unsafe_allow_html=True)

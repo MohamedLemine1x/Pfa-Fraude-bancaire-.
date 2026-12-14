@@ -1,14 +1,20 @@
-"""FraudGuard FastAPI application."""
+"""FraudScore FastAPI application — secured per Cloudflare best practices."""
 
+import json
 import logging
+import os
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +32,57 @@ from src.api.schemas import (
     ScoredTransaction,
     StatsResponse,
 )
+from src.api.authz import (peut_voir_donnees_globales, alerte_visible,
+                           filtrer_transactions, filtrer_alertes)
+from src.api.security import (
+    ALLOWED_ORIGINS,
+    HSTS_HEADER,
+    IS_PRODUCTION,
+    COOKIES_SECURE,
+    SECURITY_HEADERS,
+    LoginRequest,
+    RefreshRequest,
+    TokenResponse,
+    UserInfo,
+    _USERS,
+    _get_client_ip,
+    check_rate_limit,
+    clear_auth_cookies,
+    clear_login_attempts,
+    _get_client_ip,
+    MAX_LOGIN_ATTEMPTS,
+    audit,
+    purge_security_stores,
+    count_revoked,
+    audit_entries,
+    verifier_integrite_audit,
+    cleanup_expired_sessions,
+    create_access_token,
+    create_refresh_token,
+    create_session,
+    decode_refresh_token,
+    destroy_session,
+    revoke_access_token,
+    create_handoff_token,
+    consume_handoff_token,
+    destroy_sessions_of,
+    all_sessions,
+    generate_csrf_token,
+    get_current_user,
+    get_lockout_remaining,
+    get_rate_limit_headers,
+    is_login_locked,
+    is_token_revoked,
+    record_failed_login,
+    request_fingerprint,
+    require_role,
+    revoke_token,
+    sanitize_input,
+    set_auth_cookies,
+    set_csrf_cookie,
+    validate_csrf,
+    verify_password,
+)
 from src.db.database import AlertDatabase
 
 MODELS_DIR = PROJECT_ROOT / "models"
@@ -37,10 +94,114 @@ _db: Optional[AlertDatabase] = None
 _sample_stats: Optional[dict] = None
 
 
+# ═══════════════════════════════════════════════════════════
+# MIDDLEWARE: Security Headers (Cloudflare recommended)
+# ═══════════════════════════════════════════════════════════
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Injects Cloudflare-recommended security headers on every response."""
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+
+        for header, value in SECURITY_HEADERS.items():
+            response.headers[header] = value
+
+        if IS_PRODUCTION:
+            response.headers["Strict-Transport-Security"] = HSTS_HEADER
+
+        response.headers["X-Request-ID"] = request_fingerprint(request)
+
+        return response
+
+
+# ═══════════════════════════════════════════════════════════
+# MIDDLEWARE: Rate Limiting (sliding window per IP)
+# ═══════════════════════════════════════════════════════════
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Per-IP rate limiting with Cloudflare-style headers."""
+
+    async def dispatch(self, request: Request, call_next):
+        if not check_rate_limit(request):
+            ip = _get_client_ip(request)
+            log.warning("Rate limit exceeded: ip=%s path=%s", ip, request.url.path)
+            return Response(
+                content='{"detail":"Too many requests. Retry later."}',
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                media_type="application/json",
+                headers={
+                    "Retry-After": "60",
+                    **get_rate_limit_headers(request),
+                },
+            )
+
+        response = await call_next(request)
+        for k, v in get_rate_limit_headers(request).items():
+            response.headers[k] = v
+        return response
+
+
+# ═══════════════════════════════════════════════════════════
+# MIDDLEWARE: CSRF Validation (double-submit cookie)
+# ═══════════════════════════════════════════════════════════
+
+
+class CSRFMiddleware(BaseHTTPMiddleware):
+    """Double-submit cookie CSRF protection for state-changing methods."""
+
+    async def dispatch(self, request: Request, call_next):
+        if not validate_csrf(request):
+            log.warning(
+                "CSRF validation failed: ip=%s path=%s method=%s",
+                _get_client_ip(request), request.url.path, request.method,
+            )
+            return Response(
+                content='{"detail":"CSRF token missing or invalid"}',
+                status_code=status.HTTP_403_FORBIDDEN,
+                media_type="application/json",
+            )
+        return await call_next(request)
+
+
+# ═══════════════════════════════════════════════════════════
+# MIDDLEWARE: Request Logging & Audit Trail
+# ═══════════════════════════════════════════════════════════
+
+
+class AuditLogMiddleware(BaseHTTPMiddleware):
+    """Logs every request for security audit trail."""
+
+    async def dispatch(self, request: Request, call_next):
+        start = time.time()
+        ip = _get_client_ip(request)
+
+        response = await call_next(request)
+
+        duration_ms = (time.time() - start) * 1000
+        log.info(
+            "AUDIT | %s %s | ip=%s | status=%d | %.1fms | ua=%s",
+            request.method,
+            request.url.path,
+            ip,
+            response.status_code,
+            duration_ms,
+            (request.headers.get("user-agent", "")[:80]),
+        )
+        return response
+
+
+# ═══════════════════════════════════════════════════════════
+# LIFESPAN
+# ═══════════════════════════════════════════════════════════
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _service, _db
-    log.info("Starting FraudGuard API ...")
+    log.info("Starting FraudScore API (secured) ...")
     _db = AlertDatabase(DB_PATH)
     log.info("Database connected: %s", DB_PATH)
 
@@ -60,8 +221,9 @@ async def lifespan(app: FastAPI):
         _seed_alerts_from_sample(sample_path)
         log.info("Seeded %d alerts", _db.count_alerts())
 
-    log.info("API ready")
+    log.info("API ready — security layers active")
     yield
+    cleanup_expired_sessions()
     log.info("Shutting down API")
     _service = None
     _db = None
@@ -78,20 +240,185 @@ def _seed_alerts_from_sample(sample_path: Path) -> None:
         _db.insert_alerts(records)
 
 
+# ═══════════════════════════════════════════════════════════
+# APP
+# ═══════════════════════════════════════════════════════════
+
 app = FastAPI(
-    title="FraudGuard API",
-    description="API de detection de fraude bancaire",
-    version="1.0.0",
+    title="FraudScore API",
+    description="API de detection de fraude bancaire — securisee",
+    version="2.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if not IS_PRODUCTION else None,
+    redoc_url="/redoc" if not IS_PRODUCTION else None,
+    openapi_url="/openapi.json" if not IS_PRODUCTION else None,
 )
 
+# ── Middleware stack (order matters: last added = first executed) ──
+
+# HTTPS : l'API ne chiffre rien elle-meme. En production elle doit etre placee
+# derriere une terminaison TLS (reverse proxy), faute de quoi jetons et cookies
+# circulent en clair. L'ecart est signale au demarrage plutot que tu.
+if IS_PRODUCTION and not COOKIES_SECURE:
+    log.warning("Production sans cookies Secure : TLS absent ou mal configure.")
+if not IS_PRODUCTION:
+    log.warning("Mode developpement : HTTP en clair, cookies sans attribut Secure.")
+
+app.add_middleware(
+    TrustedHostMiddleware,
+    # Starlette n'accepte le joker qu'en tete de domaine : "10.*" et "192.168.*"
+    # levaient une AssertionError a la premiere requete, rendant toute l'API 500.
+    allowed_hosts=["localhost", "127.0.0.1", "*.fraudscore.local"],
+)
+
+# Redirection HTTPS, desactivee par defaut : en local le serveur est en clair.
+# ENFORCE_HTTPS=1 derriere une terminaison TLS refuse tout trafic non chiffre.
+if os.getenv("ENFORCE_HTTPS", "0") == "1":
+    from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
+
+    app.add_middleware(HTTPSRedirectMiddleware)
+    log.info("Redirection HTTPS active")
+
+app.add_middleware(AuditLogMiddleware)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(CSRFMiddleware)
+
+# CORS ajoute en DERNIER, donc execute en PREMIER : sans cela, un rejet CSRF,
+# 429 ou 401 court-circuitait la pile avant CORS et partait sans en-tete
+# Access-Control-Allow-Origin. Le navigateur affichait alors une erreur CORS
+# trompeuse a la place du vrai code d'erreur.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "X-Request-ID"],
+    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+    max_age=600,
 )
+
+
+# ═══════════════════════════════════════════════════════════
+# AUTH ENDPOINTS
+# ═══════════════════════════════════════════════════════════
+
+
+def _secu_attempts(ip: str, compte: str) -> int:
+    """Nombre de tentatives recentes, IP ou compte, pour informer l'utilisateur."""
+    from src.api.security import _secu, LOGIN_LOCKOUT_SECONDS
+    return max(_secu.count_attempts(ip, "ip", LOGIN_LOCKOUT_SECONDS),
+               _secu.count_attempts(compte, "compte", LOGIN_LOCKOUT_SECONDS))
+
+
+@app.post("/api/auth/login", response_model=TokenResponse)
+async def login(body: LoginRequest, request: Request, response: Response):
+    ip = _get_client_ip(request)
+
+    if is_login_locked(ip, body.username):
+        remaining = get_lockout_remaining(ip, body.username)
+        log.warning("Login locked out: ip=%s remaining=%ds", ip, remaining)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Account locked. Retry in {remaining} seconds.",
+            headers={"Retry-After": str(remaining)},
+        )
+
+    user = _USERS.get(body.username)
+    if not user or not user.get("active"):
+        record_failed_login(ip, body.username)
+        audit("login_echoue", cible=body.username, ip=ip,
+              details={"motif": "compte inconnu ou desactive"})
+        log.warning("Login failed (unknown user): ip=%s user=%s", ip, body.username)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+        )
+
+    if not verify_password(body.password, user["password_hash"]):
+        record_failed_login(ip, body.username)
+        audit("login_echoue", cible=body.username, ip=ip,
+              details={"motif": "mot de passe incorrect"})
+        attempts_left = MAX_LOGIN_ATTEMPTS - _secu_attempts(ip, body.username)
+        log.warning(
+            "Login failed (bad password): ip=%s user=%s attempts_left=%d",
+            ip, body.username, max(0, attempts_left),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+        )
+
+    clear_login_attempts(ip, body.username)
+    audit("login_reussi", acteur=body.username, ip=ip)
+
+    access_token = create_access_token(body.username, user["role"])
+    refresh_token = create_refresh_token(body.username)
+
+    ua = request.headers.get("user-agent", "")
+    session_id = create_session(body.username, ip, ua)
+
+    set_auth_cookies(response, access_token, refresh_token)
+
+    csrf_token = generate_csrf_token()
+    set_csrf_cookie(response, csrf_token)
+
+    log.info("Login success: user=%s ip=%s session=%s", body.username, ip, session_id[:8])
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@app.post("/api/auth/refresh", response_model=TokenResponse)
+async def refresh_tokens(body: RefreshRequest, response: Response):
+    payload = decode_refresh_token(body.refresh_token)
+    user_id = payload["sub"]
+
+    old_jti = payload.get("jti")
+    if old_jti:
+        revoke_token(old_jti)
+
+    user = _USERS.get(user_id)
+    role = user["role"] if user else "analyst"
+
+    access_token = create_access_token(user_id, role)
+    refresh_token = create_refresh_token(user_id)
+
+    set_auth_cookies(response, access_token, refresh_token)
+
+    csrf_token = generate_csrf_token()
+    set_csrf_cookie(response, csrf_token)
+
+    log.info("Token refresh: user=%s", user_id)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+    )
+
+
+@app.post("/api/auth/logout")
+async def logout(
+    response: Response,
+    credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer(auto_error=False)),
+    user: UserInfo = Depends(get_current_user),
+):
+    # Supprimer les cookies ne suffit pas : avec un front qui porte le jeton en
+    # en-tete Bearer, celui-ci resterait valable jusqu'a son expiration.
+    if credentials:
+        revoke_access_token(credentials.credentials)
+    destroy_sessions_of(user.user_id)
+    clear_auth_cookies(response)
+    audit("deconnexion", acteur=user.user_id)
+    log.info("Logout: user=%s", user.user_id)
+    return {"detail": "Logged out successfully"}
+
+
+# ═══════════════════════════════════════════════════════════
+# PUBLIC ENDPOINTS
+# ═══════════════════════════════════════════════════════════
 
 
 @app.get("/health")
@@ -99,19 +426,75 @@ async def health():
     return {
         "status": "ok",
         "model_loaded": _service is not None,
+        "security": "enabled",
+        "version": "2.0.0",
     }
 
 
+@app.get("/api/csrf-token")
+async def get_csrf_token(response: Response):
+    token = generate_csrf_token()
+    set_csrf_cookie(response, token)
+    return {"csrf_token": token}
+
+
+@app.post("/api/auth/handoff")
+async def handoff(user: UserInfo = Depends(get_current_user)):
+    """Jeton a usage unique permettant au dashboard Streamlit de reprendre la
+    session ouverte dans le front React, sans redemander le mot de passe."""
+    return {"handoff_token": create_handoff_token(user.user_id)}
+
+
+@app.post("/api/auth/handoff/consume")
+async def handoff_consume(body: dict):
+    """Consomme le jeton. Appele par le serveur Streamlit, pas par le navigateur."""
+    user_id = consume_handoff_token(str(body.get("token", "")))
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Handoff token invalid or expired")
+    entry = _USERS.get(user_id, {})
+    role = entry.get("role", "analyst")
+    return {
+        "username": user_id,
+        "role": role,
+        "account": entry.get("account", ""),
+        "analyst_name": entry.get("analyst_name", ""),
+        # Le dashboard interroge l'API en son nom : il lui faut un jeton, qu'il
+        # ne peut pas obtenir autrement puisqu'il ne connait pas le mot de passe.
+        "access_token": create_access_token(user_id, role),
+    }
+
+
+@app.get("/api/auth/me")
+async def me(user: UserInfo = Depends(get_current_user)):
+    """Identite de l'appelant : le front en a besoin pour router selon le role."""
+    entry = _USERS.get(user.user_id, {})
+    return {
+        "username": user.user_id,
+        "role": user.role,
+        # Un client n'est rattache qu'a son propre compte bancaire.
+        "account": entry.get("account", ""),
+        "analyst_name": entry.get("analyst_name", ""),
+    }
+
+
+# ═══════════════════════════════════════════════════════════
+# PROTECTED ENDPOINTS — require authentication
+# ═══════════════════════════════════════════════════════════
+
+
 @app.post("/predict", response_model=PredictResponse)
-async def predict(req: PredictRequest):
+async def predict(
+    req: PredictRequest,
+    user: UserInfo = Depends(get_current_user),
+):
     if _service is None:
         raise HTTPException(503, "Model not loaded. Train the model first.")
 
-    log.info("POST /predict — %d transaction(s)", len(req.transactions))
+    log.info("POST /predict — user=%s transactions=%d", user.user_id, len(req.transactions))
     df = pd.DataFrame([t.model_dump() for t in req.transactions])
     scored = _service.score_transactions(df)
     n_risky = int((scored["risk_level"] != "FAIBLE").sum())
-    log.info("Scored %d transactions (%d risky)", len(scored), n_risky)
+    log.info("Scored %d transactions (%d risky) by user=%s", len(scored), n_risky, user.user_id)
 
     items = [
         ScoredTransaction(
@@ -136,33 +519,87 @@ async def predict(req: PredictRequest):
     return PredictResponse(count=len(items), scored_transactions=items)
 
 
+def _deny_client(user: UserInfo) -> None:
+    """Endpoints d'analyse globale : reserves aux roles d'analyse.
+
+    La regle vient de src/api/authz.py, partagee avec le dashboard, afin que le
+    cloisonnement ne soit pas redefini a deux endroits (section 14.5)."""
+    if not peut_voir_donnees_globales(user.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Role 'client' not authorized for this resource.",
+        )
+
+
 @app.get("/alerts", response_model=AlertListResponse)
 async def list_alerts(
+    request: Request,
     risk_level: Optional[str] = Query(None),
-    status: Optional[str] = Query(None),
-    limit: int = Query(50, ge=1, le=500),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    limit: int = Query(50, ge=1, le=5000),
     offset: int = Query(0, ge=0),
+    user: UserInfo = Depends(get_current_user),
 ):
+    if risk_level:
+        risk_level = sanitize_input(risk_level, 20)
+    if status_filter:
+        status_filter = sanitize_input(status_filter, 20)
+
     filters = {}
     if risk_level:
         filters["risk_level"] = risk_level
-    if status:
-        filters["status"] = status
+    if status_filter:
+        filters["status"] = status_filter
+
+    # Un client recoit ses propres alertes, filtrees ici : l'endpoint n'est plus
+    # ferme, sinon son espace ne pourrait pas etre servi par l'API.
+    if user.role == "client":
+        compte = _USERS.get(user.user_id, {}).get("account", "")
+        toutes = pd.DataFrame(_db.get_alerts(filters=filters or None, limit=5000))
+        siennes = filtrer_alertes(toutes, "client", compte) if not toutes.empty else toutes
+        page = siennes.iloc[offset:offset + limit]
+        audit("consultation_alertes", acteur=user.user_id, ip=_get_client_ip(request),
+              details={"lignes": int(len(page)), "perimetre": compte})
+        return AlertListResponse(
+            total=int(len(siennes)),
+            alerts=[AlertResponse(**r) for r in page.to_dict("records")],
+        )
+
     rows = _db.get_alerts(filters=filters or None, limit=limit, offset=offset)
     total = _db.count_alerts(filters=filters or None)
+    audit("consultation_alertes", acteur=user.user_id, ip=_get_client_ip(request),
+          details={"lignes": len(rows), "perimetre": "global", "filtres": filters or None})
     return AlertListResponse(total=total, alerts=[AlertResponse(**r) for r in rows])
 
 
 @app.get("/alerts/{alert_id}", response_model=AlertResponse)
-async def get_alert(alert_id: str):
+async def get_alert(
+    alert_id: str,
+    request: Request,
+    user: UserInfo = Depends(get_current_user),
+):
+    alert_id = sanitize_input(alert_id, 50)
     row = _db.get_alert(alert_id)
     if not row:
         raise HTTPException(404, f"Alert {alert_id} not found")
+    # 404 et non 403 : un 403 confirmerait l'existence de la ressource.
+    compte = _USERS.get(user.user_id, {}).get("account", "")
+    if not alerte_visible(row, user.role, compte):
+        audit("consultation_refusee", acteur=user.user_id, cible=alert_id,
+              ip=_get_client_ip(request))
+        raise HTTPException(404, f"Alert {alert_id} not found")
+    audit("consultation_alerte", acteur=user.user_id, cible=alert_id,
+          ip=_get_client_ip(request))
     return AlertResponse(**row)
 
 
 @app.patch("/alerts/{alert_id}", response_model=AlertResponse)
-async def update_alert(alert_id: str, body: AlertUpdate):
+async def update_alert(
+    alert_id: str,
+    body: AlertUpdate,
+    user: UserInfo = Depends(get_current_user),
+):
+    alert_id = sanitize_input(alert_id, 50)
     existing = _db.get_alert(alert_id)
     if not existing:
         raise HTTPException(404, f"Alert {alert_id} not found")
@@ -171,22 +608,107 @@ async def update_alert(alert_id: str, body: AlertUpdate):
     if not updates:
         return AlertResponse(**existing)
 
+    # Autorisation : l'endpoint acceptait jusqu'ici n'importe quelle modification
+    # de n'importe quel appelant authentifie, y compris un client sur l'alerte
+    # d'un tiers. Chaque role ne peut desormais modifier que ce qui le concerne.
+    compte = _USERS.get(user.user_id, {}).get("account", "")
+    if user.role == "client":
+        if not alerte_visible(existing, user.role, compte):
+            raise HTTPException(404, f"Alert {alert_id} not found")
+        interdits = set(updates) - {"client_response"}
+        if interdits:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Role 'client' may only set client_response (got {sorted(interdits)})",
+            )
+    elif "client_response" in updates:
+        raise HTTPException(
+            status_code=403,
+            detail="client_response is set by the client, not by an analyst.",
+        )
+
+    for k, v in updates.items():
+        if isinstance(v, str):
+            updates[k] = sanitize_input(v, 500)
+
     _db.update_alert(alert_id, updates)
+    audit("modification_alerte", acteur=user.user_id, cible=alert_id,
+          details={"champs": sorted(updates)})
     updated = _db.get_alert(alert_id)
-    log.info("PATCH /alerts/%s — updated: %s", alert_id, list(updates.keys()))
+    log.info(
+        "PATCH /alerts/%s by user=%s — updated: %s",
+        alert_id, user.user_id, list(updates.keys()),
+    )
     return AlertResponse(**updated)
 
 
 @app.get("/model/info", response_model=ModelInfo)
-async def model_info():
+async def model_info(user: UserInfo = Depends(get_current_user)):
+    _deny_client(user)
     if _service is None:
         raise HTTPException(503, "Model not loaded")
     info = _service.get_model_info()
     return ModelInfo(**{k: info.get(k) for k in ModelInfo.model_fields})
 
 
+_sample_cache: Optional[pd.DataFrame] = None
+
+
+def _sample() -> pd.DataFrame:
+    """Echantillon du dashboard, charge une fois et garde en memoire."""
+    global _sample_cache
+    if _sample_cache is None:
+        chemin = DATA_DIR / "processed" / "dashboard_sample.parquet"
+        _sample_cache = pd.read_parquet(chemin) if chemin.exists() else pd.DataFrame()
+    return _sample_cache
+
+
+@app.get("/transactions")
+async def transactions(
+    request: Request,
+    limit: int = Query(5000, ge=1, le=20000),
+    offset: int = Query(0, ge=0),
+    user: UserInfo = Depends(get_current_user),
+):
+    """Transactions du perimetre de l'appelant.
+
+    Le filtrage vient de src/api/authz.py : un client ne recoit que les
+    operations de son compte, les autres roles recoivent l'ensemble.
+    """
+    df = _sample()
+    if df.empty:
+        return {"total": 0, "transactions": []}
+
+    compte = _USERS.get(user.user_id, {}).get("account", "")
+    df = filtrer_transactions(df, user.role, compte)
+    page = df.iloc[offset:offset + limit]
+    # Acces a des donnees financieres nominatives : on trace qui consulte quoi.
+    audit("consultation_transactions", acteur=user.user_id, ip=_get_client_ip(request),
+          details={"lignes": int(len(page)), "perimetre": compte or "global",
+                   "offset": offset})
+    return {
+        "total": int(len(df)),
+        "transactions": json.loads(page.to_json(orient="records", date_format="iso")),
+    }
+
+
 @app.get("/stats", response_model=StatsResponse)
-async def stats():
+async def stats(user: UserInfo = Depends(get_current_user)):
+    if user.role == "client":
+        # Statistiques restreintes a son compte, et non refus : le client a
+        # besoin de ses propres chiffres.
+        compte = _USERS.get(user.user_id, {}).get("account", "")
+        df = filtrer_transactions(_sample(), "client", compte)
+        al = pd.DataFrame(_db.get_alerts(limit=5000))
+        al = filtrer_alertes(al, "client", compte) if not al.empty else al
+        return StatsResponse(
+            total_transactions=len(df),
+            fraud_count=int(df["isFraud"].sum()) if not df.empty else 0,
+            fraud_rate=round(float(df["isFraud"].mean()) if not df.empty else 0.0, 4),
+            alerts_total=len(al),
+            alerts_by_status=al["status"].value_counts().to_dict() if not al.empty else {},
+            alerts_by_risk=al["risk_level"].value_counts().to_dict() if not al.empty else {},
+        )
     global _sample_stats
     db_stats = _db.get_stats()
 
@@ -209,3 +731,65 @@ async def stats():
         alerts_by_status=db_stats["by_status"],
         alerts_by_risk=db_stats["by_risk"],
     )
+
+
+# ═══════════════════════════════════════════════════════════
+# ADMIN-ONLY ENDPOINTS
+# ═══════════════════════════════════════════════════════════
+
+
+@app.get("/api/admin/sessions")
+async def admin_sessions(user: UserInfo = Depends(require_role("admin"))):
+    return {
+        "active_sessions": len(all_sessions()),
+        "sessions": [
+            {
+                "user_id": s["user_id"],
+                "ip": s["ip"],
+                "created_at": s["created_at"],
+                "last_activity": s["last_activity"],
+            }
+            for s in all_sessions()
+        ],
+    }
+
+
+@app.post("/api/admin/cleanup-sessions")
+async def admin_cleanup(user: UserInfo = Depends(require_role("admin"))):
+    removed = cleanup_expired_sessions()
+    return {"removed": removed}
+
+
+@app.get("/api/admin/audit")
+async def admin_audit(limit: int = Query(100, ge=1, le=500),
+                      user: UserInfo = Depends(require_role("admin"))):
+    """Journal des actions sensibles, persiste (section 14.9)."""
+    return {"entries": audit_entries(limit)}
+
+
+@app.get("/api/admin/audit/integrity")
+async def admin_audit_integrity(user: UserInfo = Depends(require_role("admin"))):
+    """Verification du scellement du journal (section 14.14)."""
+    return verifier_integrite_audit()
+
+
+@app.post("/api/admin/purge")
+async def admin_purge(user: UserInfo = Depends(require_role("admin"))):
+    resultat = purge_security_stores()
+    audit("purge_securite", acteur=user.user_id, details=resultat)
+    return resultat
+
+
+@app.get("/api/admin/security-status")
+async def security_status(user: UserInfo = Depends(require_role("admin"))):
+    from src.api.security import _rate_store, locked_ips, locked_accounts, TRUST_PROXY
+    return {
+        "rate_limited_ips": len(_rate_store),
+        "locked_ips": len(locked_ips()),
+        "locked_accounts": len(locked_accounts()),
+        "revoked_tokens": count_revoked(),
+        "trust_proxy": TRUST_PROXY,
+        "security_headers": list(SECURITY_HEADERS.keys()),
+        "cors_origins": ALLOWED_ORIGINS,
+        "production_mode": IS_PRODUCTION,
+    }

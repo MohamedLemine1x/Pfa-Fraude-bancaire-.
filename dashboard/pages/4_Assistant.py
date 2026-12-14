@@ -12,73 +12,76 @@ import streamlit as st
 
 from utils.data_provider import get_transactions, get_alerts, model_available
 from utils.style import GLOBAL_CSS, sidebar_nav, html
+from utils.auth import require_auth
 
-st.set_page_config(page_title="Assistant IA — FraudGuard", layout="wide")
+st.set_page_config(page_title="Analyse interactive — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
+
+require_auth(page="4_Assistant")
 with st.sidebar:
     sidebar_nav()
 
 html("""
 <style>
 [data-testid="stChatMessage"] {
-    background:#fff; border:1px solid #e8ecf0; border-radius:14px;
-    padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(0,0,0,0.03);
+    background:#fff; border:1px solid #e5dfd4; border-radius:14px;
+    padding:14px 16px; margin-bottom:10px; box-shadow:0 1px 3px rgba(0,0,0,0.02);
 }
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
-    background:#ebf4ff; border-color:#cfe3fa; margin-left:auto; width:auto !important; max-width:80%;
+    background:#fdf8ef; border-color:#e8d9b0; margin-left:auto; width:auto !important; max-width:80%;
 }
-[data-testid="stChatMessage"] h3 { font-size:16px; font-weight:700; color:#1a202c; padding:2px 0 6px; }
+[data-testid="stChatMessage"] h3 { font-size:16px; font-weight:700; color:#1a1a1a; padding:2px 0 6px; }
 [data-testid="stChatMessage"] p, [data-testid="stChatMessage"] li { font-size:13.5px; }
 .st-key-ctx_mode button { padding:4px 9px; font-size:12.5px; min-height:32px; }
 .st-key-ctx_mode [data-testid="stButtonGroup"] > div { flex-wrap:nowrap; }
 [data-testid="stChatMessageAvatarAssistant"] {
-    background:linear-gradient(135deg,#4299e1,#2b6cb0) !important; color:#fff !important; border-radius:10px;
+    background:linear-gradient(135deg,#d4b050,#9a7a1c) !important; color:#fff !important; border-radius:10px;
 }
-[data-testid="stChatMessageAvatarUser"] { background:#2d3748 !important; color:#fff !important; border-radius:10px; }
+[data-testid="stChatMessageAvatarUser"] { background:#1a1a1a !important; color:#fff !important; border-radius:10px; }
 [data-testid="stChatMessage"] table { font-size:12.5px; }
-[data-testid="stChatMessage"] th { background:#f7fafc; }
+[data-testid="stChatMessage"] th { background:#faf7f2; }
 [data-testid="stChatInput"] {
-    border-radius:14px; border:1px solid #cbd5e0; background:#fff;
-    box-shadow:0 4px 16px rgba(0,0,0,0.06);
+    border-radius:14px; border:1px solid #e5dfd4; background:#fff;
+    box-shadow:0 4px 16px rgba(0,0,0,0.04);
 }
 .chat-head { display:flex; align-items:center; gap:12px; padding:2px 2px 14px;
-             border-bottom:1px solid #edf2f7; margin-bottom:14px; }
+             border-bottom:1px solid #efe9de; margin-bottom:14px; }
 .chat-bot { width:40px; height:40px; border-radius:12px; display:flex; align-items:center; justify-content:center;
-            background:linear-gradient(135deg,#63b3ed,#2b6cb0); color:#fff; font-size:20px;
-            box-shadow:0 6px 16px rgba(49,130,206,0.35); }
-.chat-title { font-size:15px; font-weight:700; color:#1a202c; }
-.chat-status { display:flex; align-items:center; gap:6px; font-size:11.5px; color:#718096; margin-top:2px; }
+            background:linear-gradient(135deg,#d4b050,#9a7a1c); color:#fff; font-size:20px;
+            box-shadow:0 6px 16px rgba(201,168,76,0.35); }
+.chat-title { font-size:15px; font-weight:700; color:#1a1a1a; }
+.chat-status { display:flex; align-items:center; gap:6px; font-size:11.5px; color:#9a938b; margin-top:2px; }
 .chat-status i { width:7px; height:7px; border-radius:50%; background:#48bb78; display:inline-block; }
-.demo-tag { margin-left:auto; font-size:10.5px; font-weight:600; color:#b7791f; background:#fdf6e3;
-            border:1px solid #f6e05e; padding:3px 10px; border-radius:999px; }
+.demo-tag { margin-left:auto; font-size:10.5px; font-weight:600; color:#9a7a1c; background:#fdf8ef;
+            border:1px solid #e8d9b0; padding:3px 10px; border-radius:999px; }
 .hero { text-align:center; padding:26px 10px 18px; }
 .hero-icon { width:64px; height:64px; margin:0 auto 14px; border-radius:18px; display:flex; align-items:center;
              justify-content:center; font-size:30px; color:#fff;
-             background:linear-gradient(135deg,#63b3ed,#2b6cb0); box-shadow:0 10px 26px rgba(49,130,206,0.35); }
-.hero-title { font-size:22px; font-weight:800; color:#1a202c; letter-spacing:-0.3px; }
-.hero-sub { font-size:13px; color:#718096; margin-top:6px; }
+             background:linear-gradient(135deg,#d4b050,#9a7a1c); box-shadow:0 10px 26px rgba(201,168,76,0.3); }
+.hero-title { font-size:22px; font-weight:800; color:#1a1a1a; letter-spacing:-0.3px; }
+.hero-sub { font-size:13px; color:#9a938b; margin-top:6px; }
 .st-key-sugg button {
     min-height:64px; justify-content:flex-start; text-align:left; border-radius:12px;
-    background:#fff; border:1px solid #e2e8f0; color:#2d3748; font-weight:500;
+    background:#fff; border:1px solid #e5dfd4; color:#2d2a26; font-weight:500;
     transition:all .15s;
 }
-.st-key-sugg button:hover { border-color:#63b3ed; background:#f5faff; transform:translateY(-1px);
-                            box-shadow:0 6px 16px rgba(66,153,225,0.12); }
+.st-key-sugg button:hover { border-color:#c9a84c; background:#fdf8ef; transform:translateY(-1px);
+                            box-shadow:0 6px 16px rgba(201,168,76,0.12); }
 .st-key-quick button { justify-content:flex-start; text-align:left; border-radius:10px; font-size:13px;
-                       background:#f7fafc; border:1px solid #e2e8f0; color:#2d3748; }
-.st-key-quick button:hover { border-color:#63b3ed; background:#ebf8ff; color:#2b6cb0; }
-.side-title { font-size:11px; font-weight:700; color:#718096; text-transform:uppercase;
+                       background:#faf7f2; border:1px solid #e5dfd4; color:#2d2a26; }
+.st-key-quick button:hover { border-color:#c9a84c; background:#fdf8ef; color:#9a7a1c; }
+.side-title { font-size:11px; font-weight:700; color:#9a938b; text-transform:uppercase;
               letter-spacing:1px; margin-bottom:8px; }
-.ctx-card { background:#f7fafc; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-top:6px; }
+.ctx-card { background:#faf7f2; border:1px solid #e5dfd4; border-radius:12px; padding:12px 14px; margin-top:6px; }
 .ctx-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.ctx-id { font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; color:#1a202c; }
+.ctx-id { font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; color:#1a1a1a; }
 .ctx-score { display:flex; align-items:center; gap:8px; margin:10px 0 8px; }
-.ctx-bar { flex:1; height:7px; border-radius:4px; background:#e2e8f0; overflow:hidden; }
+.ctx-bar { flex:1; height:7px; border-radius:4px; background:#e5dfd4; overflow:hidden; }
 .ctx-bar div { height:100%; border-radius:4px; }
-.ctx-row { display:flex; justify-content:space-between; gap:10px; font-size:12px; color:#718096; padding:3px 0; }
-.ctx-row b { color:#2d3748; font-weight:600; text-align:right; }
+.ctx-row { display:flex; justify-content:space-between; gap:10px; font-size:12px; color:#9a938b; padding:3px 0; }
+.ctx-row b { color:#2d2a26; font-weight:600; text-align:right; }
 .ctx-mono { font-family:'JetBrains Mono',monospace; font-size:11px; }
-.ctx-general { font-size:12.5px; color:#4a5568; line-height:1.55; }
+.ctx-general { font-size:12.5px; color:#6b6560; line-height:1.55; }
 </style>
 """)
 
@@ -151,9 +154,9 @@ def explain_tx(tx, header):
 
     def add(factor, obs, level):
         nonlocal strong
-        icon = {"fort": "🔴 Fort", "moyen": "🟠 Moyen", "faible": "⚪ Faible"}[level]
+        label = {"fort": "Fort", "moyen": "Moyen", "faible": "Faible"}[level]
         strong += level == "fort"
-        rows.append(f"| {factor} | {obs} | {icon} |")
+        rows.append(f"| {factor} | {obs} | {label} |")
 
     add("Score du modèle", f"{score:.2f} (seuil élevé 0,80 · modéré 0,50)",
         "fort" if score >= 0.8 else "moyen" if score >= 0.5 else "faible")
@@ -252,13 +255,13 @@ def answer_top():
 def answer_graph():
     def s(a):
         return a[:1] + "…" + a[-4:]
-    lines = ["### Schémas détectés dans le réseau suspect", "",
-             f"Réseau des flux modérés et élevés : **{G_NODES}** comptes, **{G_EDGES}** liens.", "",
-             f"**🔁 Cycles ({len(CYCLES)})** — l'argent revient à son point de départ"]
+    lines = ["### Schemas detectes dans le reseau suspect", "",
+             f"Reseau des flux moderes et eleves : **{G_NODES}** comptes, **{G_EDGES}** liens.", "",
+             f"**Cycles ({len(CYCLES)})** — l'argent revient a son point de depart"]
     lines += [f"- {' → '.join(s(n) for n in c + [c[0]])}" for c in CYCLES[:4]] or ["- aucun"]
-    lines += ["", f"**📤 Dispersion ({len(FAN_OUT)})** — un compte alimente plusieurs mules"]
+    lines += ["", f"**Dispersion ({len(FAN_OUT)})** — un compte alimente plusieurs mules"]
     lines += [f"- `{n}` → {d} comptes" for n, d in FAN_OUT[:4]] or ["- aucun"]
-    lines += ["", f"**📥 Concentration ({len(FAN_IN)})** — plusieurs comptes vers un collecteur"]
+    lines += ["", f"**Concentration ({len(FAN_IN)})** — plusieurs comptes vers un collecteur"]
     lines += [f"- {d} comptes → `{n}`" for n, d in FAN_IN[:4]] or ["- aucun"]
     if PAGERANK:
         top = sorted(PAGERANK.items(), key=lambda x: -x[1])[:3]
@@ -299,14 +302,16 @@ def answer_paysim():
 
 def answer_help():
     return "\n".join([
-        "Je réponds à partir des données du tableau de bord. Exemples :", "",
-        "- **« Résumé »** — chiffres clés de la session",
-        "- **« Fraude par type »** — répartition par type d'opération",
-        "- **« Alertes prioritaires »** — ce qu'il faut traiter d'abord",
-        "- **« Schémas du graphe »** — cycles, mules, collecteurs",
-        "- **« Que faire maintenant ? »** — plan d'action",
-        "- **un numéro de compte** (ex. `C1234567890`) — analyse du compte",
-        "- avec une alerte ou transaction en contexte : **« Pourquoi est-elle suspecte ? »**",
+        "Requetes disponibles :", "",
+        "| Requete | Description |",
+        "|---|---|",
+        "| **Synthese** | Indicateurs cles de la session |",
+        "| **Repartition par type** | Volume et fraude par type d'operation |",
+        "| **Alertes prioritaires** | Alertes non traitees par score decroissant |",
+        "| **Schemas du graphe** | Cycles, dispersion, concentration |",
+        "| **Plan d'action** | Actions recommandees par priorite |",
+        "| **Numero de compte** (ex. `C1234567890`) | Profil complet du compte |",
+        "| **Pourquoi ?** (avec contexte) | Analyse des facteurs de risque |",
     ])
 
 
@@ -340,7 +345,7 @@ def respond(question, mode, ctx):
     if has("aide", "help", "peux", "capable", "quoi"):
         return answer_help()
     if has("bonjour", "salut", "hello", "bonsoir"):
-        return "Bonjour 👋 Je suis l'assistant FraudGuard.\n\n" + answer_help()
+        return "Bienvenue dans l'assistant d'analyse FraudScore.\n\n" + answer_help()
     if mode != "Général" and ctx is not None:
         return respond("pourquoi", mode, ctx)
     return "Je n'ai pas compris la question.\n\n" + answer_help()
@@ -359,8 +364,8 @@ if "chat" not in st.session_state:
 
 # ── Page header ──
 html("""
-<div class="page-title">Assistant IA</div>
-<div class="page-sub">Posez vos questions en langage naturel sur les transactions, alertes et schémas de fraude</div>
+<div class="page-title">Assistant · Que voulez-vous investiguer ?</div>
+<div class="page-sub">Interrogation contextuelle des transactions, alertes et schemas detectes</div>
 """)
 
 c_chat, c_side = st.columns([2.3, 1.1], gap="medium")
@@ -431,17 +436,17 @@ with c_side:
     with st.container(border=True, key="quick"):
         html('<div class="side-title">Questions rapides</div>')
         quick = {
-            "Général": ["Alertes prioritaires", "Schémas du graphe", "Fraude par type"],
-            "Alerte": ["Pourquoi cette alerte est-elle suspecte ?", "Que faire maintenant ?"],
-            "Transaction": ["Analyse les facteurs de risque", "Schémas du graphe"],
-            "Compte": ["Analyse ce compte", "Schémas du graphe"],
+            "Général": ["Alertes prioritaires", "Schemas du graphe", "Repartition par type"],
+            "Alerte": ["Facteurs de risque de cette alerte", "Actions recommandees"],
+            "Transaction": ["Facteurs de risque", "Schemas du graphe"],
+            "Compte": ["Profil de ce compte", "Schemas du graphe"],
         }[mode]
         for i, text in enumerate(quick):
-            if st.button(text, key=f"quick_{mode}_{i}", use_container_width=True, icon=":material/bolt:"):
+            if st.button(text, key=f"quick_{mode}_{i}", use_container_width=True, icon=":material/search:"):
                 st.session_state.pending = text
                 st.rerun()
 
-    if st.button("Nouvelle conversation", icon=":material/refresh:", use_container_width=True,
+    if st.button("Reinitialiser la session", icon=":material/refresh:", use_container_width=True,
                  disabled=not st.session_state.chat):
         st.session_state.chat = []
         st.rerun()
@@ -449,7 +454,7 @@ with c_side:
 # ── Chat (left) ──
 with c_chat:
     with st.container(border=True):
-        html("""
+        html(f"""
         <div class="chat-head">
           <div class="chat-bot">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"
@@ -458,9 +463,9 @@ with c_chat:
               <path d="M8.8 12.2l2.3 2.3 4.3-4.6"/>
             </svg>
           </div>
-          <div><div class="chat-title">Assistant FraudGuard</div>
-               <div class="chat-status"><i></i>Prêt · répond à partir des données du tableau de bord</div></div>
-          <span class="demo-tag">{"ML actif · XGBoost" if model_available() else "Mode démo · sans LLM"}</span>
+          <div><div class="chat-title">FraudScore — Analyse interactive</div>
+               <div class="chat-status"><i></i>Actif &middot; analyse basee sur les donnees chargees</div></div>
+          <span class="demo-tag">{"XGBoost · donnees reelles" if model_available() else "Mode demonstration"}</span>
         </div>
         """)
 
@@ -469,20 +474,25 @@ with c_chat:
             with hero_slot.container():
                 html("""
                 <div class="hero">
-                  <div class="hero-icon">✦</div>
-                  <div class="hero-title">Comment puis-je vous aider ?</div>
-                  <div class="hero-sub">Choisissez une suggestion ou écrivez votre question ci-dessous</div>
+                  <div class="hero-icon">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
+                         stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+                    </svg>
+                  </div>
+                  <div class="hero-title">Console d'investigation</div>
+                  <div class="hero-sub">Selectionnez une requete ou saisissez votre question ci-dessous</div>
                 </div>
                 """)
                 suggestions = [
-                    ("📊", "Résumé de la session"), ("🚨", "Alertes prioritaires"),
-                    ("🔁", "Schémas du graphe"), ("💳", "Fraude par type"),
-                    ("✅", "Que faire maintenant ?"), ("📚", "Infos sur PaySim"),
+                    ("", "Synthese des donnees"), ("", "Alertes prioritaires"),
+                    ("", "Schemas du graphe"), ("", "Repartition par type"),
+                    ("", "Plan d'action"), ("", "Informations PaySim"),
                 ]
                 with st.container(key="sugg"):
                     cols = st.columns(3)
-                    for i, (icon, text) in enumerate(suggestions):
-                        if cols[i % 3].button(f"{icon}  {text}", key=f"sugg_{i}", use_container_width=True):
+                    for i, (_icon, text) in enumerate(suggestions):
+                        if cols[i % 3].button(text, key=f"sugg_{i}", use_container_width=True):
                             st.session_state.pending = text
                             st.rerun()
 
@@ -495,7 +505,7 @@ with c_chat:
 
         # Placeholder above the input so a new exchange appears in reading order
         live = st.container()
-        prompt = st.chat_input("Posez votre question… (ex. « pourquoi ? », un numéro de compte, « résumé »)")
+        prompt = st.chat_input("Saisir une requete (ex. numero de compte, « pourquoi ? », « synthese »)")
         prompt = prompt or st.session_state.pop("pending", None)
 
         if prompt:

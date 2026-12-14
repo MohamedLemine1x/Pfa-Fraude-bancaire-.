@@ -1,0 +1,113 @@
+"""Primitives de securite : hachage, jetons, sessions, verrouillage, sanitisation."""
+
+import time
+
+import pytest
+
+from src.api import security as sec
+
+
+# ── Hachage des mots de passe ────────────────────────────────
+def test_bcrypt_sale_chaque_hachage():
+    a, b = sec.hash_password("MotDePasse123!"), sec.hash_password("MotDePasse123!")
+    assert a != b, "deux hachages identiques : le sel n'est pas applique"
+    assert sec.verify_password("MotDePasse123!", a)
+    assert not sec.verify_password("MauvaisMotDePasse", a)
+
+
+def test_comptes_par_defaut():
+    from conftest import COMPTES
+
+    for user, mdp in COMPTES.items():
+        assert sec.verify_password(mdp, sec._USERS[user]["password_hash"])
+    assert sec._USERS["client"]["account"], "le client doit etre rattache a un compte"
+
+
+# ── Jetons JWT ───────────────────────────────────────────────
+def test_access_token_valide():
+    payload = sec.decode_access_token(sec.create_access_token("admin", "admin"))
+    assert payload["sub"] == "admin" and payload["role"] == "admin"
+
+
+def test_refresh_refuse_la_ou_un_access_est_attendu():
+    with pytest.raises(Exception):
+        sec.decode_access_token(sec.create_refresh_token("admin"))
+
+
+def test_jeton_revoque_rejete():
+    token = sec.create_access_token("admin", "admin")
+    sec.revoke_access_token(token)
+    with pytest.raises(Exception):
+        sec.decode_access_token(token)
+
+
+def test_refresh_revoque_rejete():
+    """Sans ce controle, la rotation du refresh token est purement declarative."""
+    token = sec.create_refresh_token("admin")
+    sec.revoke_token(sec.decode_refresh_token(token)["jti"])
+    with pytest.raises(Exception):
+        sec.decode_refresh_token(token)
+
+
+# ── Sessions ─────────────────────────────────────────────────
+def test_session_valide_puis_detruite():
+    sid = sec.create_session("analyst", "10.0.0.1", "navigateur-test")
+    assert sec.validate_session(sid, "10.0.0.1", "navigateur-test")
+    sec.destroy_session(sid)
+    assert sec.validate_session(sid, "10.0.0.1", "navigateur-test") is None
+
+
+def test_session_invalidee_si_user_agent_change():
+    """Protection contre le vol de session."""
+    sid = sec.create_session("analyst", "10.0.0.1", "navigateur-test")
+    assert sec.validate_session(sid, "10.0.0.1", "AUTRE-navigateur") is None
+
+
+def test_session_expire_apres_inactivite(monkeypatch):
+    sid = sec.create_session("analyst", "10.0.0.1", "navigateur-test")
+    monkeypatch.setattr(sec, "SESSION_IDLE_TIMEOUT", 0)
+    assert sec.validate_session(sid, "10.0.0.1", "navigateur-test") is None
+
+
+# ── Verrouillage anti-force brute ────────────────────────────
+def test_verrouillage_a_la_cinquieme_tentative():
+    ip = "203.0.113.42"
+    sec.clear_login_attempts(ip)
+    for _ in range(sec.MAX_LOGIN_ATTEMPTS - 1):
+        sec.record_failed_login(ip)
+    assert not sec.is_login_locked(ip), "verrouillage declenche trop tot"
+    sec.record_failed_login(ip)
+    assert sec.is_login_locked(ip)
+    assert sec.get_lockout_remaining(ip) > 0
+    sec.clear_login_attempts(ip)
+    assert not sec.is_login_locked(ip)
+
+
+# ── Remise de session React -> Streamlit ─────────────────────
+def test_handoff_usage_unique():
+    token = sec.create_handoff_token("admin")
+    assert sec.consume_handoff_token(token) == "admin"
+    assert sec.consume_handoff_token(token) is None, "le jeton doit etre a usage unique"
+
+
+def test_handoff_inexistant():
+    assert sec.consume_handoff_token("jeton-invente") is None
+
+
+def test_handoff_expire(monkeypatch):
+    monkeypatch.setattr(sec, "HANDOFF_TTL", -1)
+    assert sec.consume_handoff_token(sec.create_handoff_token("admin")) is None
+
+
+# ── Sanitisation ─────────────────────────────────────────────
+@pytest.mark.parametrize("charge", ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>"])
+def test_sanitize_bloque_xss(charge):
+    with pytest.raises(Exception):
+        sec.sanitize_input(charge)
+
+
+# ── En-tetes ─────────────────────────────────────────────────
+def test_huit_entetes_de_securite():
+    attendus = {"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
+                "Permissions-Policy", "Content-Security-Policy"}
+    assert attendus <= set(sec.SECURITY_HEADERS)

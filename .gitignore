@@ -52,3 +52,9 @@ rapport/*.lot
 rapport/*.toc
 rapport/*.out
 rapport/*.synctex.gz
+
+# Artefacts binaires du modele (regenerables par src/train_pipeline.py)
+models/**/*.joblib
+models/**/*.json
+models/**/*.csv
+models/*.npy
