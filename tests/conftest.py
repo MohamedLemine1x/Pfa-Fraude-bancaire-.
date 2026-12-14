@@ -34,6 +34,17 @@ def _service_up(url: str) -> bool:
 
 
 @pytest.fixture(scope="session")
+def api_requise():
+    """Skip si l'API ne tourne pas : pour les ecrans qui chargent des donnees.
+
+    Les tests de refus n'en ont pas besoin, le controle d'acces ayant lieu
+    avant tout chargement ; ils restent donc executes en integration continue.
+    """
+    if not _service_up(f"{API_URL}/health"):
+        pytest.skip(f"API non demarree sur {API_URL}")
+
+
+@pytest.fixture(scope="session")
 def api():
     """Client HTTP authentifie contre l'API, ou skip si elle ne tourne pas."""
     import requests

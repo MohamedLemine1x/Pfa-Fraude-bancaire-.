@@ -29,6 +29,40 @@ def test_jeton_malforme_refuse(api):
     assert api.get("/stats", token="abc.def.ghi").status_code == 401
 
 
+def test_remise_de_session_fournit_un_jeton_renouvelable(api, jetons):
+    """Le dashboard recoit un jeton de rafraichissement et peut l'echanger.
+
+    Sans lui, le jeton d'acces expirait au bout de 15 minutes et toutes les
+    pages du dashboard tombaient en erreur (TODO 2).
+    """
+    remise = api.post("/api/auth/handoff", token=jetons["analyst"]).json()["handoff_token"]
+    session = api.post("/api/auth/handoff/consume", {"token": remise}).json()
+    assert session["refresh_token"]
+
+    paire = api.post("/api/auth/refresh", {"refresh_token": session["refresh_token"]})
+    assert paire.status_code == 200
+    assert api.get("/stats", token=paire.json()["access_token"]).status_code == 200
+    # Rotation : le jeton deja echange ne doit plus servir.
+    assert api.post("/api/auth/refresh",
+                    {"refresh_token": session["refresh_token"]}).status_code == 401
+
+
+def test_dashboard_ecrit_avec_le_jeton_csrf(api, jetons):
+    """update_alert() du dashboard doit franchir le middleware CSRF.
+
+    Il envoyait ses PATCH sans jeton CSRF : 403 systematique, et ni la
+    contestation du client ni la decision de l'analyste n'etaient enregistrees.
+    """
+    import utils.data_provider as dp
+
+    sienne = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]["alert_id"]
+    r = dp._ecriture_csrf().patch(f"{dp.API_URL}/alerts/{sienne}",
+                                  json={"client_response": "reconnue"},
+                                  headers={"Authorization": f"Bearer {jetons['client']}"},
+                                  timeout=10)
+    assert r.status_code == 200
+
+
 def test_me_renvoie_role_et_compte(api, jetons):
     data = api.get("/api/auth/me", token=jetons["client"]).json()
     assert data["role"] == "client"

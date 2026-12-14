@@ -32,12 +32,14 @@ def _refuse(at):
 
 
 # ── Accueil ──────────────────────────────────────────────────
+@pytest.mark.usefixtures("api_requise")
 @pytest.mark.parametrize("role", ["admin", "analyst"])
 def test_accueil_accessible_aux_analystes(session_streamlit, role):
     at = _lancer(session_streamlit, "dashboard/app.py", role, role)
     assert not _refuse(at)
 
 
+@pytest.mark.usefixtures("api_requise")
 def test_client_voit_son_espace(session_streamlit):
     from src.api.security import _USERS
 
@@ -46,6 +48,7 @@ def test_client_voit_son_espace(session_streamlit):
     assert "Vos dernieres operations" in [str(s.value) for s in at.subheader]
 
 
+@pytest.mark.usefixtures("api_requise")
 def test_aucune_volumetrie_globale_chez_le_client(session_streamlit):
     """Le cloisonnement porte sur les donnees, pas seulement sur l'affichage."""
     from src.api.security import _USERS
@@ -74,6 +77,7 @@ def test_analyste_refuse_sur_les_pages_client(session_streamlit, page):
     assert _refuse(at), f"{page} : l'analyste n'est pas bloque"
 
 
+@pytest.mark.usefixtures("api_requise")
 def test_supervision_reservee_a_l_admin(session_streamlit, monkeypatch):
     import streamlit as st
 

@@ -221,12 +221,30 @@ async def lifespan(app: FastAPI):
         _seed_alerts_from_sample(sample_path)
         log.info("Seeded %d alerts", _db.count_alerts())
 
+    if not IS_PRODUCTION:
+        _preparer_dossier_demo()
+
     log.info("API ready — security layers active")
     yield
     cleanup_expired_sessions()
     log.info("Shutting down API")
     _service = None
     _db = None
+
+
+def _preparer_dossier_demo() -> None:
+    """Rattache un dossier du client de demonstration a l'analyste de demonstration.
+
+    Les analystes sont tires au hasard a l'amorcage : aucune alerte du compte
+    client n'etait assignee a l'analyste, et une contestation faite en
+    demonstration n'etait vue par personne. Les deux comptes viennent du
+    registre des utilisateurs, rien n'est code en dur ici.
+    """
+    compte = (_USERS.get("client") or {}).get("account", "")
+    analyste = (_USERS.get("analyst") or {}).get("analyst_name", "")
+    alerte = _db.assurer_dossier_demo(compte, analyste)
+    if alerte:
+        log.info("Demonstration : %s (compte %s) assignee a %s", alerte, compte, analyste)
 
 
 def _seed_alerts_from_sample(sample_path: Path) -> None:
@@ -461,6 +479,9 @@ async def handoff_consume(body: dict):
         # Le dashboard interroge l'API en son nom : il lui faut un jeton, qu'il
         # ne peut pas obtenir autrement puisqu'il ne connait pas le mot de passe.
         "access_token": create_access_token(user_id, role),
+        # Le jeton d'acces expire en 15 minutes : sans jeton de
+        # rafraichissement, le dashboard tombait en erreur passe ce delai.
+        "refresh_token": create_refresh_token(user_id),
     }
 
 

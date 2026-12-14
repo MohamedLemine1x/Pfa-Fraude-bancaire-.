@@ -684,9 +684,7 @@ def sidebar_nav(*_args, **_kwargs):
     }
 
     df = get_transactions()
-    al = st.session_state.get("alerts")
-    if al is None:
-        al = get_alerts()
+    al = get_alerts()
 
     # Le perimetre vient de src/api/authz.py, partage avec l'API : sans cela les
     # chiffres globaux de la sidebar auraient fuite vers le client.
@@ -795,23 +793,46 @@ def sidebar_nav(*_args, **_kwargs):
 
     _RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#b8942e", "FAIBLE": "#48bb78"}
     waiting = al[al["status"] == "EN_ATTENTE"].sort_values("ml_score", ascending=False)
-    if waiting.empty:
-        notif_rows = '<div class="sb-notif-empty">Aucune alerte en attente.</div>'
-    else:
-        notif_rows = "".join(
+
+    # Les contestations du client priment : sans elles en tete, un dossier
+    # conteste n'etait vu que s'il etait assigne a l'analyste connecte et
+    # figurait parmi ses cinq premiers scores. Le client, lui, connait deja ses
+    # propres contestations : ce traitement ne concerne que l'equipe interne.
+    from utils.contestation import contestees_ouvertes
+
+    contestees = (contestees_ouvertes(al) if user["role"] != "client"
+                  else al.iloc[0:0])
+    nb_contestees = len(contestees)
+    compteur = nb_contestees or pending
+    titre_compteur = (f"{nb_contestees} dossier(s) conteste(s) par le client"
+                      if nb_contestees else f"{pending} alerte(s) en attente")
+
+    def _ligne(r, conteste: bool) -> str:
+        couleur = "#c53030" if conteste else _RISK_COLOR.get(r.risk_level, "#9a938b")
+        libelle = "CONTESTEE" if conteste else r.risk_level
+        return (
             f'<div class="sb-nt">'
-            f'<span class="sb-nt-dot" style="background:{_RISK_COLOR.get(r.risk_level, "#9a938b")}"></span>'
+            f'<span class="sb-nt-dot" style="background:{couleur}"></span>'
             f'<div class="sb-nt-body"><div class="sb-nt-top">'
-            f'<span class="sb-nt-lvl" style="color:{_RISK_COLOR.get(r.risk_level, "#9a938b")}">{r.risk_level}</span>'
+            f'<span class="sb-nt-lvl" style="color:{couleur}">{libelle}</span>'
             f'<span class="sb-nt-date">{str(r.timestamp)[:10]}</span></div>'
             f'<span class="sb-nt-tx">{r.tx_id} · <b>{r.amount:,.0f}</b> · score {r.ml_score:.2f}</span>'
             f"</div></div>"
-            for r in waiting.head(3).itertuples()
         )
+
+    lignes = [_ligne(r, True) for r in contestees.head(3).itertuples()]
+    deja = set(contestees["alert_id"]) if nb_contestees else set()
+    for r in waiting.itertuples():
+        if len(lignes) >= 3:
+            break
+        if r.alert_id not in deja:
+            lignes.append(_ligne(r, False))
+    notif_rows = ("".join(lignes) if lignes
+                  else '<div class="sb-notif-empty">Aucune alerte en attente.</div>')
 
     html(f"""
     <div class="sb-section" style="display:flex;justify-content:space-between;align-items:center">
-        <span>Notifications</span><span class="sb-count">{pending}</span>
+        <span>Notifications</span><span class="sb-count" title="{titre_compteur}">{compteur}</span>
     </div>
     <div class="sb-notif">{notif_rows}</div>
     """)
