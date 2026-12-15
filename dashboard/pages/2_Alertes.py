@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from utils.data_provider import get_alerts, update_alert, RISK_COLOR
+from utils.data_provider import get_alerts, update_alert, RISK_COLOR, texte
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 from utils.auth import require_auth
 from utils.contestation import est_contestee
@@ -217,8 +217,8 @@ if sel and sel[0] < len(view):
         new_status  = sc.selectbox("Statut", ["EN_ATTENTE","EN_COURS","CONFIRME","FAUX_POSITIF"],
                                     index=["EN_ATTENTE","EN_COURS","CONFIRME","FAUX_POSITIF"].index(row["status"]),
                                     key=f"st_{aid}", format_func=STATUS_FR.get)
-        new_analyst = sa.text_input("Analyste", value=row["analyst"] or "", key=f"an_{aid}")
-        new_comment = st.text_area("Commentaire", value=row["comment"], height=90, key=f"co_{aid}")
+        new_analyst = sa.text_input("Analyste", value=texte(row["analyst"]), key=f"an_{aid}")
+        new_comment = st.text_area("Commentaire", value=texte(row["comment"]), height=90, key=f"co_{aid}")
         if st.button("Enregistrer", type="primary", key=f"sv_{aid}"):
             updates = {"status": new_status, "analyst": new_analyst, "comment": new_comment}
             # L'API seule decide : on n'annonce un succes que si elle a accepte

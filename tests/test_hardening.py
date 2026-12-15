@@ -233,3 +233,33 @@ def test_jeton_invalide_retombe_sur_l_adresse():
     r = Request({"type": "http", "client": ("10.0.0.2", 1),
                  "headers": [(b"authorization", b"Bearer nimportequoi")]})
     assert cle_de_debit(r) == "ip:10.0.0.2"
+
+
+def test_purge_periodique_du_journal(monkeypatch):
+    """La purge existait sans etre appelee : elle tourne desormais au demarrage
+    de l'API puis a intervalle regulier, avec la retention configuree."""
+    import asyncio
+    import src.api.main as m
+
+    appels = []
+    monkeypatch.setattr(m, "purger_audit", lambda j: appels.append(j) or 0)
+    monkeypatch.setattr(m, "AUDIT_RETENTION_JOURS", 30)
+
+    async def deux_tours():
+        tache = asyncio.create_task(m._purger_audit_periodiquement(intervalle_s=0.01))
+        await asyncio.sleep(0.05)
+        tache.cancel()
+
+    asyncio.run(deux_tours())
+    assert len(appels) >= 2 and set(appels) == {30}
+
+
+def test_purge_desactivee_si_retention_nulle(monkeypatch):
+    import asyncio
+    import src.api.main as m
+
+    appels = []
+    monkeypatch.setattr(m, "purger_audit", lambda j: appels.append(j) or 0)
+    monkeypatch.setattr(m, "AUDIT_RETENTION_JOURS", 0)
+    asyncio.run(m._purger_audit_periodiquement(intervalle_s=0.01))
+    assert appels == []

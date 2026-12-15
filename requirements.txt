@@ -1,6 +1,8 @@
 # Data
 pandas>=2.0.0
-numpy>=1.24.0
+# numpy 2 impose : pyarrow (lecture parquet) l'exige depuis ses versions recentes,
+# sans le declarer, si bien que pip installait sans erreur un couple inutilisable.
+numpy>=2.0
 kaggle>=1.6.0
 
 # Machine Learning
@@ -13,7 +15,7 @@ scipy>=1.11.0
 
 # Graph Analysis
 networkx>=3.1
-node2vec>=0.4.6
+# node2vec (numpy<2) est dans requirements-graph.txt : calcul hors ligne seulement.
 # torch-geometric  # installer séparément selon CUDA
 
 # Explainability

@@ -33,6 +33,16 @@ _MODEL_PATH = _MODELS_DIR / "best_model.joblib"
 
 
 RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#c9a84c", "FAIBLE": "#48bb78"}
+
+
+def texte(valeur) -> str:
+    """Champ texte d'une alerte, vide s'il manque.
+
+    Les alertes arrivent de l'API en DataFrame : depuis pandas 3, un champ NULL
+    (analyste non assigne, commentaire absent) y vaut NaN, qui est "vrai" :
+    `valeur or ""` renvoyait donc NaN au lieu d'une chaine.
+    """
+    return "" if valeur is None or valeur != valeur else str(valeur)
 RISK_BG = {"ELEVE": "#fde8e8", "MODERE": "#fdf8ef", "FAIBLE": "#f0f9f1"}
 
 
