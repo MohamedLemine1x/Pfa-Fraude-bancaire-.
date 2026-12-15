@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from utils.data_provider import get_transactions, get_alerts, update_alert
+from utils.data_provider import get_transactions, get_alerts, update_alert, texte
 from utils.style import html
 
 # Etats de l'alerte traduits du point de vue du client.
@@ -197,7 +197,7 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
     for r in alerts.sort_values("timestamp", ascending=False).itertuples():
         libelle, couleur, explication = _ETATS.get(
             r.status, (r.status, "#9a938b", "Etat inconnu."))
-        reponse = (getattr(r, "client_response", "") or "").strip()
+        reponse = texte(getattr(r, "client_response", "")).strip()
         op = ops.get(r.tx_id)
         detail = ""
         if op:

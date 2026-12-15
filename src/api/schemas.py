@@ -63,6 +63,18 @@ class AlertUpdate(BaseModel):
     client_response: Optional[str] = None
 
 
+def enregistrements(df) -> List[dict]:
+    """Lignes d'un DataFrame pretes pour les schemas : valeurs manquantes en None.
+
+    Depuis pandas 3, un champ NULL lu en base devient NaN dans un DataFrame
+    (type chaine par defaut). Pydantic refuse NaN pour un Optional[str] :
+    une alerte sans analyste assigne faisait echouer /alerts en 500 pour le
+    client, dont les alertes passent par un DataFrame.
+    """
+    return [{k: (None if v != v else v) for k, v in ligne.items()}
+            for ligne in df.to_dict("records")]
+
+
 class AlertListResponse(BaseModel):
     total: int
     alerts: List[AlertResponse]

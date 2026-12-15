@@ -85,7 +85,8 @@ class AlertDatabase:
 
     @staticmethod
     def _sanitize_value(v: Any) -> Any:
-        if v is None:
+        if v is None or (isinstance(v, float) and v != v):
+            # NaN (pandas 3 : champ manquant d'un DataFrame) est stocke NULL.
             return None
         if hasattr(v, "isoformat"):
             return v.isoformat()

@@ -929,9 +929,9 @@ ceux de `models/best_model.json`.
 
 | Catégorie | Packages | Version min |
 |-----------|----------|-------------|
-| Data | pandas, numpy, kaggle | 2.0, 1.24, 1.6 |
+| Data | pandas, numpy, kaggle | 2.0, **2.0**, 1.6 |
 | ML | scikit-learn, xgboost, lightgbm, imbalanced-learn | 1.3, 2.0, 4.0, 0.11 |
-| Graph | networkx, node2vec | 3.1, 0.4 |
+| Graph | networkx (node2vec dans `requirements-graph.txt`, section 20.2) | 3.1 |
 | Explicabilité | shap | 0.43 |
 | Visualisation | matplotlib, seaborn, plotly | 3.7, 0.12, 5.15 |
 | Dashboard | streamlit | 1.28 |
@@ -2263,16 +2263,17 @@ par `python3 -m pytest tests/`.
 
 | Fichier | Portée | Tests |
 |---|---|---|
-| `tests/test_security.py` | Primitives : bcrypt, JWT, révocation, sessions, verrouillage, remise de session, sanitisation, en-têtes | 18 |
-| `tests/test_api_rbac.py` | Matrice d'autorisation de l'API, cycle de vie des jetons, CORS | 20 |
+| `tests/test_security.py` | Primitives : bcrypt, JWT, révocation, sessions, verrouillage, remise de session, sanitisation, en-têtes | 16 |
+| `tests/test_api_rbac.py` | Matrice d'autorisation de l'API, cycle de vie et renouvellement des jetons, CORS, CSRF, traçabilité des accès | 35 |
 | `tests/test_dashboard_rbac.py` | Cloisonnement par rôle dans Streamlit, via `AppTest` | 13 |
-| `tests/test_hardening.py` | Autorisation unifiée, persistance, verrouillage par compte, audit, cookies | 15 |
-| *(dont migration API)* | Endpoints filtrés, matrice du `PATCH`, cloisonnement serveur | +5 |
-| `tests/test_contestation.py` | Boucle de contestation client, dossier de démonstration (section 19.2) | 9 |
+| `tests/test_hardening.py` | Autorisation unifiée, persistance, verrouillage par compte, audit et sa purge périodique, cookies | 26 |
+| `tests/test_contestation.py` | Boucle de contestation client, dossier de démonstration, valeurs manquantes sous pandas 3 (sections 19 et 20) | 12 |
 | `tests/test_controle_qualite.py` | Contrôle de qualité de l'échantillon (section 19.4) | 5 |
 | `tests/test_renouvellement_jeton.py` | Renouvellement du jeton et écritures CSRF du dashboard (section 19.3) | 8 |
-| *(dont `test_api_rbac.py`, section 19)* | Remise de session renouvelable, écriture CSRF du dashboard | +2 |
-| **Total** | | **110** |
+| `tests/test_seed_demo.py` | Données de démonstration (section 20.4) | 2 |
+| **Total** | | **117** |
+
+Les effectifs sont ceux que collecte `pytest --collect-only` ; les tests paramétrés comptent pour autant de cas.
 
 Les tests d'API, ainsi que les tests du dashboard qui chargent des données, sont
 automatiquement ignorés (`skip`) si le serveur n'est pas démarré, afin que la suite reste
@@ -2442,7 +2443,7 @@ La Phase 2 du projet FraudScore a permis de passer d'une conception théorique �
 - **Contrôle d'accès par rôle** : trois profils (administrateur, analyste, client) aux périmètres de données disjoints, contrôlés côté serveur et non à l'affichage
 - **Journal d'audit scellé** : chaînage par empreinte rendant toute altération détectable, avec purge consignée
 - **Architecture hybride React / Streamlit** : React porte l'authentification, Streamlit les sept écrans d'analyse, reliés par une remise de session à usage unique
-- **Suite de tests** : **110 tests**, exécutés à chaque *push* par intégration continue, couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
+- **Suite de tests** : **117 tests**, exécutés à chaque *push* par intégration continue, couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
 - **Autorisation centralisée** : les règles vivent dans un module unique (`src/api/authz.py`) et le dashboard lit ses données **via l'API**, de sorte que le cloisonnement ne soit plus écrit deux fois (sections 14.9 et 14.12)
 - **État de sécurité persisté** : sessions, verrouillages, jetons révoqués et journal d'audit survivent au redémarrage, identifiants stockés hachés
 - **Analyse critique du modèle** : identification et quantification d'une fuite structurelle du générateur PaySim, avec proposition d'une performance réaliste
@@ -2566,7 +2567,7 @@ Le fichier `.github/workflows/tests.yml` lance `python3 -m pytest tests/` à cha
 La première exécution locale a révélé deux obstacles qui auraient rendu le workflow inutilisable :
 
 - **cinq tests de `test_dashboard_rbac.py` échouaient sans API**, déjà sur `main` : ils affichent des écrans qui chargent des données, et l'erreur de connexion faisait échouer le test au lieu de l'ignorer. Un workflow toujours rouge n'aurait rien signalé. Une fixture `api_requise` (dans `tests/conftest.py`) les met désormais en `skip` lorsque l'API est absente. Les tests de refus d'accès, eux, n'ont pas besoin de l'API puisque le contrôle a lieu avant tout chargement : ils restent exécutés ;
-- **`requirements.txt` contient un conflit de versions** : `node2vec` exige `numpy<2`, tandis que les versions récentes de `pyarrow`, indispensable à la lecture des fichiers parquet, exigent `numpy>=2`. Selon l'ordre de résolution, l'environnement obtenu ne lit pas le parquet. Ce point n'est pas tranché ici : `node2vec` ne sert qu'au calcul hors ligne des variables de graphe, mais retirer la dépendance relève d'un choix sur le pipeline.
+- **`requirements.txt` contient un conflit de versions** : `node2vec` exige `numpy<2`, tandis que les versions récentes de `pyarrow`, indispensable à la lecture des fichiers parquet, exigent `numpy>=2`. Selon l'ordre de résolution, l'environnement obtenu ne lit pas le parquet. Ce point est tranché à la section 20.2.
 
 ### 19.6 Tests ajoutés
 
@@ -2587,3 +2588,76 @@ La suite passe ainsi de 86 à **110 tests**. Résultats :
 Les trois échecs du second cas tiennent aux données factices et non au code : l'absence de modèle entraîné rend `/model/info` indisponible (503, deux tests), et la première alerte de l'échantillon factice appartient au client de démonstration, ce qu'exclut l'hypothèse du test `test_alerte_d_un_tiers_invisible_au_client`. Dans ce même environnement, le démarrage de l'API a bien rattaché à `A.Benali` l'alerte ouverte la plus risquée du compte `C803116137`.
 
 Deux vérifications restent à mener à la main sur l'environnement complet : le parcours de contestation dans le navigateur, et une session prolongée au-delà de 20 minutes.
+
+### 19.7 Deux défauts révélés par les captures d'écran du rapport
+
+Les captures du rapport LaTeX ont été refaites avec le nouveau design, sur l'échantillon de démonstration de `dashboard/utils/mock_data.py` (425 transactions, cycles et comptes mules injectés). Leur réalisation, pilotée par un navigateur automatisé, a fait apparaître deux défauts de l'espace client.
+
+**`/alerts` répondait 500 au client.** Depuis pandas 3, une valeur `NULL` lue en base devient `NaN` dans un `DataFrame`, le type chaîne étant désormais celui par défaut. Or les alertes d'un client passent par un `DataFrame` pour être filtrées sur son compte, et Pydantic refuse `NaN` pour le champ `analyst: Optional[str]`. Il suffisait donc qu'une seule alerte du client ne soit assignée à aucun analyste pour que toute la page « Mes alertes » tombe en erreur. Les tests ne l'avaient pas vu, car dans les données de test toutes les alertes du client étaient assignées. La fonction `enregistrements()` de `src/api/schemas.py` remplace désormais les valeurs manquantes par `None`, et un test de non-régression a été ajouté.
+
+**Les compteurs de la barre latérale du client étaient incohérents avec sa page.** Le bloc « Aperçu » affichait sous « Signalées » la somme de la colonne `isFraud`, c'est-à-dire l'étiquette de vérité du jeu PaySim, qui n'est pas une information dont le client dispose ; et « Mes alertes ouvertes » ne comptait que les alertes `EN_ATTENTE`, alors que la page compte aussi les alertes `EN_COURS`. Sur l'échantillon, la barre affichait 6 signalées et 2 alertes ouvertes, contre 7 et 5 sur la page. Pour le client, la barre compte désormais ses alertes et celles encore ouvertes, selon la même règle que la page.
+
+La suite compte désormais **111 tests** (71 réussis et 40 ignorés sans API).
+
+---
+
+## 20. Seconde liste de travaux
+
+Cette section traite la liste de `TODO.md` établie après la section 19.
+
+### 20.1 Vérification de bout en bout dans un navigateur
+
+Le parcours a été rejoué dans Chrome, piloté par Playwright, sur une copie de l'application amorcée par les données de démonstration (section 20.4). Pour vérifier le renouvellement des jetons sans attendre quinze minutes, l'API a été démarrée avec `ACCESS_TOKEN_EXPIRE=1`.
+
+| Étape | Résultat |
+|---|---|
+| Le client clique « Je ne reconnais pas cette opération » | Contestation écrite en base (4 → 5 contestations), message « Vous avez contesté » affiché |
+| L'analyste ouvre la page Alertes | Bascule « Contestées par le client (5) » ; le dossier est listé sous la bascule bien qu'assigné à un autre analyste, et figure en tête des notifications |
+| Session de l'analyste au-delà de l'expiration du jeton (80 s) | `/alerts` répond 401, `/api/auth/refresh` 200, la page Transactions s'affiche sans erreur |
+
+Le premier passage de l'intégration continue n'a pas pu être vérifié d'ici : le dépôt étant privé, l'état des *workflows* n'est pas lisible sans authentification.
+
+### 20.2 Conflit de dépendances numpy
+
+`pyarrow` **ne déclare pas** sa dépendance à numpy dans ses métadonnées : pip installait donc sans erreur un pyarrow récent à côté du numpy 1.x imposé par `node2vec`, et la lecture du parquet échouait à l'exécution. `node2vec` n'est importé qu'à l'intérieur de `compute_node2vec_embeddings`, et l'entraînement saute l'étape correspondante en son absence ; l'API et le dashboard ne lisent que les plongements déjà calculés.
+
+- `requirements.txt` impose `numpy>=2.0` et ne contient plus `node2vec` ;
+- `requirements-graph.txt` regroupe `node2vec` et `numpy<2`, à installer dans un environnement dédié à l'entraînement.
+
+`pip check` ne signale plus aucun conflit, et pyarrow se charge avec numpy 2.5.
+
+### 20.3 Valeurs manquantes sous pandas 3
+
+L'audit des conversions `DataFrame` → dictionnaire, prolongeant la section 19.7, a révélé deux autres occurrences du même défaut, côté dashboard :
+
+- `2_Alertes.py` passait `row["analyst"] or ""` au formulaire : `NaN` étant « vrai », le champ recevait un nombre dès qu'une alerte n'était assignée à personne ;
+- `client_space.py` appliquait la même construction à la réponse du client avant `.strip()`.
+
+Une fonction `texte()` de `data_provider.py` rend une chaîne vide pour `None` comme pour `NaN`. Côté base, `_sanitize_value` enregistre désormais un `NaN` comme `NULL`. pandas n'est pas épinglé : les conversions concernées sont protégées et testées.
+
+### 20.4 Données de démonstration reproductibles
+
+`src/seed_demo.py` écrit l'échantillon et la base d'alertes à partir du générateur `dashboard/utils/mock_data.py`, dont les types d'opération suivent désormais PaySim (`CASH_OUT`, `CASH_IN`). Il rattache le compte du client de démonstration à un compte du jeu, assigne un de ses dossiers à l'analyste de démonstration et ajoute quelques réponses de clients ; les comptes sont lus dans `PROFILS_INITIAUX`. Le script **refuse d'écraser** des données existantes sans `--force`.
+
+`scripts/captures_rapport.py` produit les captures d'écran du rapport LaTeX (Playwright, Chrome installé) ; il peut être relancé sur les données réelles.
+
+### 20.5 Ce que voit le client
+
+La page « Mes alertes » précise que le score du modèle n'est pas communiqué au client, mais le bloc « Notifications » de sa barre latérale affichait encore le niveau (`ELEVE`) et le score. Pour le client, il affiche désormais « En cours d'examen » et le montant, sur ses alertes encore ouvertes, les plus récentes d'abord.
+
+### 20.6 Journal d'audit et tests d'audit
+
+- **Purge périodique** : `purger_audit` n'était appelé par rien. L'API le lance au démarrage puis chaque jour, avec la rétention `AUDIT_RETENTION_JOURS` (90 jours par défaut, 0 pour désactiver). La purge consigne ce qu'elle retire et rescelle la chaîne (section 14.9).
+- **Tests d'audit** : ils lisaient le fichier `data/security.db` du dossier local, et échouaient dès que l'API testée tournait ailleurs. Ils interrogent désormais `/api/admin/audit`, qui accepte un filtre `action`.
+- **`/model/info`** : le test est ignoré lorsque `/health` indique qu'aucun modèle n'est chargé, au lieu d'échouer sur un 503 légitime.
+
+### 20.7 Résultats
+
+| Environnement | Réussis | Ignorés | Échecs |
+|---|---|---|---|
+| Sans API (intégration continue) | 77 | 40 | 0 |
+| API démarrée sur les données de démonstration | 115 | 2 | 0 |
+
+Les deux tests ignorés dans le second cas sont ceux de `/model/info`, faute de modèle entraîné dans la copie de démonstration.
+
+Restent ouverts : l'authentification à deux facteurs, la limitation de débit par utilisateur, la terminaison TLS, le portage React des écrans et les horodatages (voir `TODO.md`).

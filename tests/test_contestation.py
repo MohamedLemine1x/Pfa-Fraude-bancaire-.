@@ -115,3 +115,35 @@ def test_dossier_demo_sans_alerte_ni_parametre(base):
     assert db.assurer_dossier_demo("C1", "A.Benali") is None
     assert db.assurer_dossier_demo("", "A.Benali") is None
     assert db.assurer_dossier_demo("C1", "") is None
+
+
+# ── Serialisation des alertes du client ──────────────────────
+def test_alerte_sans_analyste_serialisable():
+    """Avec pandas 3, un analyste NULL devenait NaN et /alerts repondait 500
+    pour le client des qu'une de ses alertes n'etait assignee a personne."""
+    from src.api.schemas import AlertResponse, enregistrements
+
+    df = pd.DataFrame([
+        {"alert_id": "A1", "risk_level": "ELEVE", "amount": 10.0, "nameOrig": "C1",
+         "nameDest": "C2", "ml_score": 0.9, "type": "TRANSFER", "step": 1,
+         "timestamp": "2024-01-01", "status": "EN_ATTENTE", "analyst": None},
+        {"alert_id": "A2", "risk_level": "MODERE", "amount": 5.0, "nameOrig": "C1",
+         "nameDest": "C3", "ml_score": 0.6, "type": "CASH_OUT", "step": 2,
+         "timestamp": "2024-01-01", "status": "EN_COURS", "analyst": "A.Benali"},
+    ])
+    alertes = [AlertResponse(**r) for r in enregistrements(df)]
+    assert [a.analyst for a in alertes] == [None, "A.Benali"]
+
+
+def test_champ_texte_manquant_vaut_chaine_vide():
+    """`valeur or ""` laissait passer NaN, qui est vrai : le formulaire de
+    l'analyste recevait un nombre au lieu d'une chaine."""
+    from utils.data_provider import texte
+
+    assert [texte(v) for v in (None, float("nan"), "", "A.Benali")] == ["", "", "", "A.Benali"]
+
+
+def test_nan_stocke_comme_null(base):
+    db, ajouter = base
+    ajouter("N1", "C9", 0.9, "EN_ATTENTE", float("nan"))
+    assert db.get_alert("N1")["analyst"] is None

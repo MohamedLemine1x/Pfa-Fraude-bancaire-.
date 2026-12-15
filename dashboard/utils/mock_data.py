@@ -6,8 +6,8 @@ import random
 np.random.seed(42)
 random.seed(42)
 
-TYPES = ["TRANSFER", "CASH-OUT", "PAYMENT", "CASH-IN", "DEBIT"]
-FRAUD_TYPES = ["TRANSFER", "CASH-OUT"]
+TYPES = ["TRANSFER", "CASH_OUT", "PAYMENT", "CASH_IN", "DEBIT"]
+FRAUD_TYPES = ["TRANSFER", "CASH_OUT"]
 
 def _make_account(prefix="C"):
     return f"{prefix}{random.randint(1_000_000_000, 9_999_999_999)}"
@@ -25,11 +25,11 @@ def generate_transactions(n=400):
         orig = random.choice(accounts)
         dest = random.choice(merchants) if t == "PAYMENT" else random.choice(accounts)
         old_o = round(random.uniform(0, 500_000), 2)
-        new_o = max(0, round(old_o - amount, 2)) if t in ["CASH-OUT", "TRANSFER"] else round(old_o + amount, 2)
+        new_o = max(0, round(old_o - amount, 2)) if t in ["CASH_OUT", "TRANSFER"] else round(old_o + amount, 2)
         old_d = round(random.uniform(0, 300_000), 2)
         new_d = round(old_d + amount, 2)
 
-        # PaySim pattern: frauds are TRANSFER / CASH-OUT that empty the sender account
+        # PaySim pattern: frauds are TRANSFER / CASH_OUT that empty the sender account
         is_fraud = 0
         if t in FRAUD_TYPES and random.random() < 0.10:
             is_fraud = 1
@@ -124,7 +124,7 @@ def _laundering_patterns(accounts, base, start_idx):
     for j, m in enumerate(mules):
         part = random.uniform(38_000, 46_000)
         tx(source, m, 260 + j, part)
-        tx(m, collector, 268 + j, part * 0.99, t="CASH-OUT")
+        tx(m, collector, 268 + j, part * 0.99, t="CASH_OUT")
 
     # Fan-in: many small senders to one account, moderate scores (not confirmed fraud)
     senders, sink = pool[15:21], pool[21]

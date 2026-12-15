@@ -694,8 +694,17 @@ def sidebar_nav(*_args, **_kwargs):
     al = filtrer_alertes(al, user["role"], user.get("account", ""))
 
     total_tx = len(df)
-    nb_fraud = int(df["isFraud"].sum())
-    pending = int((al["status"] == "EN_ATTENTE").sum())
+    if user["role"] == "client":
+        # Le client voit ses operations signalees (ses alertes) et celles encore
+        # ouvertes, comme sur sa page : pas l'etiquette isFraud du jeu PaySim,
+        # qui n'est pas une information dont il dispose.
+        from utils.contestation import OUVERTS
+
+        nb_fraud = len(al)
+        pending = int(al["status"].isin(OUVERTS).sum()) if not al.empty else 0
+    else:
+        nb_fraud = int(df["isFraud"].sum())
+        pending = int((al["status"] == "EN_ATTENTE").sum())
     fraud_pct = nb_fraud / total_tx * 100 if total_tx else 0
     pending_pct = pending / len(al) * 100 if len(al) else 0
 
@@ -792,7 +801,16 @@ def sidebar_nav(*_args, **_kwargs):
     """)
 
     _RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#b8942e", "FAIBLE": "#48bb78"}
-    waiting = al[al["status"] == "EN_ATTENTE"].sort_values("ml_score", ascending=False)
+    client = user["role"] == "client"
+    if client:
+        # Meme vocabulaire que sa page "Mes alertes" : ni score ni niveau du
+        # modele, seulement ses alertes encore en cours, les plus recentes d'abord.
+        from utils.contestation import OUVERTS
+
+        waiting = (al[al["status"].isin(OUVERTS)].sort_values("timestamp", ascending=False)
+                   if not al.empty else al)
+    else:
+        waiting = al[al["status"] == "EN_ATTENTE"].sort_values("ml_score", ascending=False)
 
     # Les contestations du client priment : sans elles en tete, un dossier
     # conteste n'etait vu que s'il etait assigne a l'analyste connecte et
@@ -808,15 +826,20 @@ def sidebar_nav(*_args, **_kwargs):
                       if nb_contestees else f"{pending} alerte(s) en attente")
 
     def _ligne(r, conteste: bool) -> str:
-        couleur = "#c53030" if conteste else _RISK_COLOR.get(r.risk_level, "#9a938b")
-        libelle = "CONTESTEE" if conteste else r.risk_level
+        if client:
+            couleur, libelle = "#b8942e", "EN COURS D'EXAMEN"
+            detail = f"{r.tx_id} · <b>{r.amount:,.0f}</b> EUR"
+        else:
+            couleur = "#c53030" if conteste else _RISK_COLOR.get(r.risk_level, "#9a938b")
+            libelle = "CONTESTEE" if conteste else r.risk_level
+            detail = f"{r.tx_id} · <b>{r.amount:,.0f}</b> · score {r.ml_score:.2f}"
         return (
             f'<div class="sb-nt">'
             f'<span class="sb-nt-dot" style="background:{couleur}"></span>'
             f'<div class="sb-nt-body"><div class="sb-nt-top">'
             f'<span class="sb-nt-lvl" style="color:{couleur}">{libelle}</span>'
             f'<span class="sb-nt-date">{str(r.timestamp)[:10]}</span></div>'
-            f'<span class="sb-nt-tx">{r.tx_id} · <b>{r.amount:,.0f}</b> · score {r.ml_score:.2f}</span>'
+            f'<span class="sb-nt-tx">{detail}</span>'
             f"</div></div>"
         )
 
@@ -828,7 +851,8 @@ def sidebar_nav(*_args, **_kwargs):
         if r.alert_id not in deja:
             lignes.append(_ligne(r, False))
     notif_rows = ("".join(lignes) if lignes
-                  else '<div class="sb-notif-empty">Aucune alerte en attente.</div>')
+                  else '<div class="sb-notif-empty">'
+                       f'{"Aucune alerte en cours." if client else "Aucune alerte en attente."}</div>')
 
     html(f"""
     <div class="sb-section" style="display:flex;justify-content:space-between;align-items:center">

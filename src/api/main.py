@@ -1,5 +1,6 @@
 """FraudScore FastAPI application — secured per Cloudflare best practices."""
 
+import asyncio
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ from src.api.schemas import (
     AlertResponse,
     AlertUpdate,
     ModelInfo,
+    enregistrements,
     PredictRequest,
     PredictResponse,
     ScoredTransaction,
@@ -55,6 +57,7 @@ from src.api.security import (
     purge_security_stores,
     count_revoked,
     audit_entries,
+    purger_audit,
     verifier_integrite_audit,
     cleanup_expired_sessions,
     create_access_token,
@@ -224,12 +227,38 @@ async def lifespan(app: FastAPI):
     if not IS_PRODUCTION:
         _preparer_dossier_demo()
 
+    purge = asyncio.create_task(_purger_audit_periodiquement())
+
     log.info("API ready — security layers active")
     yield
+    purge.cancel()
     cleanup_expired_sessions()
     log.info("Shutting down API")
     _service = None
     _db = None
+
+
+# Retention du journal d'audit, en jours ; 0 desactive la purge.
+AUDIT_RETENTION_JOURS = int(os.getenv("AUDIT_RETENTION_JOURS", "90"))
+
+
+async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
+    """Purge le journal d'audit au demarrage puis chaque jour.
+
+    `purger_audit` existait mais n'etait appele par rien : le journal grossissait
+    indefiniment. La purge consigne ce qu'elle retire et rescelle la chaine.
+    """
+    if AUDIT_RETENTION_JOURS <= 0:
+        return
+    while True:
+        try:
+            n = await asyncio.to_thread(purger_audit, AUDIT_RETENTION_JOURS)
+            if n:
+                log.info("Journal d'audit : %d entree(s) de plus de %d jours purgee(s)",
+                         n, AUDIT_RETENTION_JOURS)
+        except Exception:  # une purge ratee ne doit pas arreter l'API
+            log.exception("Purge du journal d'audit en echec")
+        await asyncio.sleep(intervalle_s)
 
 
 def _preparer_dossier_demo() -> None:
@@ -583,7 +612,7 @@ async def list_alerts(
               details={"lignes": int(len(page)), "perimetre": compte})
         return AlertListResponse(
             total=int(len(siennes)),
-            alerts=[AlertResponse(**r) for r in page.to_dict("records")],
+            alerts=[AlertResponse(**r) for r in enregistrements(page)],
         )
 
     rows = _db.get_alerts(filters=filters or None, limit=limit, offset=offset)
@@ -783,9 +812,11 @@ async def admin_cleanup(user: UserInfo = Depends(require_role("admin"))):
 
 @app.get("/api/admin/audit")
 async def admin_audit(limit: int = Query(100, ge=1, le=500),
+                      action: Optional[str] = Query(None),
                       user: UserInfo = Depends(require_role("admin"))):
-    """Journal des actions sensibles, persiste (section 14.9)."""
-    return {"entries": audit_entries(limit)}
+    """Journal des actions sensibles, persiste (section 14.9), filtrable par action."""
+    action = sanitize_input(action, 50) if action else None
+    return {"entries": audit_entries(limit, action)}
 
 
 @app.get("/api/admin/audit/integrity")

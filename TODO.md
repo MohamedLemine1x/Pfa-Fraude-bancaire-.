@@ -8,34 +8,83 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ---
 
-## 1 à 4. Traités — voir `rapport/rapport.md`, section 19
+## Déjà traité
 
-| Point | État | Section |
-|---|---|---|
-| 1. Boucle de contestation client (1.a à 1.d) | Fait. Un défaut bloquant a été corrigé au passage : le `PATCH` du dashboard était refusé par l'intergiciel CSRF (403), donc aucune contestation n'était enregistrée. | 19.1, 19.2 |
-| 2. Renouvellement du jeton d'accès | Fait côté dashboard et côté React. Le contournement `ACCESS_TOKEN_EXPIRE=120` est inutile. | 19.3 |
-| 3. Contrôle de qualité de l'échantillon | Fait : `src/controle_qualite.py`, appelé par `rebuild_dashboard_sample.py` avant toute écriture. | 19.4 |
-| 4. Intégration continue | Fait : `.github/workflows/tests.yml`. | 19.5 |
+Le détail figure dans `rapport/rapport.md`, sections 19 et 20.
 
-Reste à vérifier à la main, avec les données et l'API démarrées : le parcours
-complet (le client conteste, l'analyste `A.Benali` voit le dossier) et une
-session de plus de 20 minutes.
+| Point | Section |
+|---|---|
+| Boucle de contestation client : file prioritaire, notifications, filtre « Contestées par le client », dossier de démonstration | 19.1, 19.2 |
+| Écritures du dashboard refusées par l'intergiciel CSRF (403) | 19.1 |
+| Renouvellement du jeton d'accès, côté dashboard et côté React | 19.3 |
+| Contrôle de qualité de l'échantillon, intégration continue | 19.4, 19.5 |
+| `/alerts` en 500 pour le client, compteurs de sa barre latérale | 19.7 |
+| Parcours de contestation et expiration du jeton rejoués dans un navigateur | 20.1 |
+| Conflit numpy / pyarrow / node2vec (`requirements-graph.txt`) | 20.2 |
+| Valeurs manquantes sous pandas 3 (formulaire analyste, espace client, base) | 20.3 |
+| Données de démonstration (`src/seed_demo.py`) et script de captures | 20.4 |
+| Vocabulaire de la barre latérale du client | 20.5 |
+| Purge périodique du journal d'audit, tests d'audit lus via l'API | 20.6 |
+| Rapport LaTeX : résultats des modèles, diagramme d'activité avec le client, captures, 117 tests | `PFA.tex` |
 
 ---
 
-## 5. Points plus lointains
+## 1. Vérifier sur l'environnement réel — *avant la soutenance*
 
-- **Conflit de dépendances** : `node2vec` exige `numpy<2`, les versions récentes de
-  `pyarrow` exigent `numpy>=2`. Retirer `node2vec` de `requirements.txt` (il ne sert
-  qu'au calcul hors ligne du graphe) ou épingler `pyarrow`. Rapport, section 19.5.
-- **Rétention du journal d'audit** : il grossit indéfiniment.
-  `purger_audit(retention_jours)` existe et rescelle la chaîne, mais n'est
-  appelé par aucune tâche périodique.
-- **Compteurs de limitation de débit** : seuls états encore en mémoire du
-  processus, donc ni persistés ni partagés entre instances.
+Le parcours de contestation et l'expiration du jeton ont été rejoués dans un
+navigateur, mais sur les données de démonstration et sans modèle entraîné.
+Restent :
+
+- **Intégration continue** : ouvrir l'onglet *Actions* du dépôt et vérifier que
+  le workflow `tests` est vert (le dépôt est privé : impossible à lire sans
+  authentification).
+- **Données réelles** : refaire le parcours avec l'échantillon PaySim et le
+  modèle entraîné, et vérifier `/model/info` (ses deux tests sont ignorés sans
+  modèle).
+- **Captures du rapport** : elles sont faites sur la démonstration ;
+  `python scripts/captures_rapport.py --sortie ../rapport/figures` les refait sur
+  les données réelles.
+
+*Terminé quand* : workflow vert, parcours validé sur les données réelles.
+
+---
+
+## 2. Compléter l'évaluation du modèle
+
+Le protocole du rapport prévoit deux analyses qui n'ont pas été faites :
+
+- la **comparaison chiffrée avec la règle `isFlaggedFraud`** de PaySim
+  (transferts de plus de 200 000) ;
+- l'**analyse des erreurs** : profils des faux négatifs et des faux positifs les
+  plus fréquents.
+
+Le détecteur d'anomalies (Isolation Forest) n'a pas non plus été évalué
+séparément.
+
+*Terminé quand* : les trois résultats figurent dans `rapport.md` (section 15) et
+dans `PFA.tex` (section « Résultats et analyse critique »).
+
+---
+
+## 3. Fonctionnalités prévues par le rapport, non réalisées
+
+- **Assistant** : intégration d'un modèle de langage avec recherche augmentée ;
+  l'assistant actuel est un moteur à règles.
+- **Notifications** : envoi effectif vers un canal de test (courriel ou SMS
+  simulé), avec trace consultable.
+- **Graphes temporels** G(t1)…G(tn) sur la page Graphe.
+- **Écran de connexion React** : aucune capture dans le rapport.
+
+---
+
+## 4. Sécurité et architecture
+
 - **Authentification à deux facteurs** : absente, ce qu'un jury peut relever sur
   un outil bancaire.
-- **Portage React des écrans d'analyse** : les composants existent déjà dans
+- **Limitation de débit** : par IP plutôt que par utilisateur, et compteurs en
+  mémoire du processus, donc ni persistés ni partagés entre instances.
+- **Terminaison TLS** devant l'API : signalée au démarrage mais non assurée.
+- **Portage React des écrans d'analyse** : les composants existent dans
   `frontend/src/pages/` mais ne sont pas routés (rapport, section 13.6).
 - **Horodatages** : tous dérivés du `step` PaySim et situés en janvier 2024,
   ce qui interdit toute analyse de saisonnalité.
@@ -44,11 +93,14 @@ session de plus de 20 minutes.
 
 ## Ce qu'il ne faut pas refaire
 
-Trois pistes ont été explorées puis écartées, avec les mesures à l'appui. Les
-reprendre serait du temps perdu — les détails sont dans le rapport.
+Pistes explorées puis écartées, et erreurs déjà commises une fois. Les détails
+sont dans le rapport.
 
-| Piste | Verdict | Section |
+| Piste ou erreur | Verdict | Section |
 |---|---|---|
 | Réseau de neurones sur graphe (GNN) | AUC-PR 0,379 contre 0,801 : 94,8 % des comptes PaySim n'apparaissent qu'une fois, il n'existe aucun voisinage à propager | 15.9 |
 | Remplacer XGBoost par LightGBM, CatBoost ou autre | Écart de 1,6 point entre méthodes de boosting, soit du bruit ; une régression logistique atteint déjà 0,731 | 15.8 |
 | Supprimer les variables de solde du modèle final | Un compte vidé *est* un signal légitime en données réelles ; c'est leur présentation comme performance parfaite qui posait problème | 15.10 |
+| Écrire vers l'API avec un simple `requests.patch` | L'intergiciel CSRF refuse la requête (403) : passer par `_ecriture_csrf()` de `data_provider.py` | 19.1 |
+| Garder les alertes dans `st.session_state` | La copie n'est jamais rafraîchie : un analyste ne voit pas les contestations arrivées après sa connexion | 19.1 |
+| Annoncer un succès sans lire la réponse de l'API | La page Alertes affichait « mise à jour » alors que rien n'était enregistré | 19.1 |

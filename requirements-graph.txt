@@ -1,0 +1,16 @@
+# Plongements node2vec : etape 4b de src/train_pipeline.py, calcul hors ligne.
+#
+# node2vec exige numpy<2, incompatible avec requirements.txt (numpy>=2, impose
+# par pyarrow). A installer dans un environnement dedie a l'entrainement :
+#
+#   python -m venv .venv-graph
+#   .venv-graph/Scripts/pip install -r requirements-graph.txt
+#
+# Sans ce paquet, l'entrainement saute simplement l'etape 4b (try/except), et
+# l'API comme le dashboard n'en ont pas besoin : ils ne lisent que les
+# plongements deja calcules (node2vec_embeddings.parquet).
+#
+# pyarrow ne declare pas sa dependance a numpy : dans cet environnement, choisir
+# une version de pyarrow compatible avec numpy 1.x (verifier `import pyarrow`).
+node2vec>=0.4.6
+numpy<2
