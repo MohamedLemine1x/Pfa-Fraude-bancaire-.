@@ -42,6 +42,31 @@ def _profil(role: str, champ: str) -> str:
     return next((p[champ] for p in PROFILS_INITIAUX if p["role"] == role), "")
 
 
+def _dater(al) -> None:
+    """Etale ouvertures et clotures sur deux semaines.
+
+    Sans cela toutes les alertes naissent a l'instant de l'amorcage : l'ecran
+    Pilotage affichait un delai de traitement nul et aucun dossier en souffrance.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    alea = random.Random(11)
+    maintenant = datetime.now(timezone.utc).replace(tzinfo=None)
+    creations, maj = [], []
+    for statut in al["status"]:
+        cree = maintenant - timedelta(hours=alea.uniform(12, 14 * 24))
+        if statut in ("CONFIRME", "FAUX_POSITIF"):
+            fin = cree + timedelta(hours=alea.uniform(2, 96))
+        elif statut == "EN_COURS":
+            fin = cree + timedelta(hours=alea.uniform(1, 24))
+        else:
+            fin = cree
+        fin = min(fin, maintenant)
+        creations.append(cree.isoformat())
+        maj.append(fin.isoformat())
+    al["created_at"], al["updated_at"] = creations, maj
+
+
 def generer(echantillon: Path = ECHANTILLON, base: Path = BASE) -> dict:
     from utils import mock_data
 
@@ -70,6 +95,7 @@ def generer(echantillon: Path = ECHANTILLON, base: Path = BASE) -> dict:
     db = AlertDatabase(base)
     al["timestamp"] = al["timestamp"].astype(str)
     al["client_response"] = ""
+    _dater(al)
     db.insert_alerts(al.to_dict("records"))
 
     dossier = db.assurer_dossier_demo(compte_client, analyste)

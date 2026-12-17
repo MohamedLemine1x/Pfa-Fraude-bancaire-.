@@ -286,7 +286,8 @@ def test_un_artefact_de_modele_n_est_lu_que_par_un_module(artefact):
     # `src/train_pipeline.py` les ecrit : c'est leur producteur, pas un lecteur.
     attendu = ["dashboard/utils/ml_metrics.py", "src/train_pipeline.py"]
     lecteurs = sorted(
-        str(f.relative_to(ROOT))
+        # as_posix : sous Windows, relative_to rend des barres inverses.
+        f.relative_to(ROOT).as_posix()
         for d in ("src", "dashboard")
         for f in (ROOT / d).rglob("*.py")
         if artefact in f.read_text(encoding="utf-8")

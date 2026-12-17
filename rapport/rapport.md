@@ -3361,3 +3361,14 @@ test n'est sauté.
 Le responsable détient le droit de réaffecter, mais **aucun écran ne l'expose** : il faut
 passer par le champ analyste de l'écran Alertes. Un bouton « assigner » depuis l'écran
 Pilotage, là où les dossiers non assignés sont justement signalés, reste la suite logique.
+
+---
+
+## 26. Mise à jour du rapport LaTeX après les sections 21 à 25
+
+Le rapport LaTeX (`PFA.tex`, hors dépôt) intègre les quatre rôles, les deux couches d'autorisation, l'écran de pilotage, le registre des entraînements et la persistance des notifications. Deux points de l'application ont été touchés à cette occasion.
+
+- **Diagramme de classes aligné sur le code.** Il ignorait le responsable, décrivait cinq statuts d'alerte au lieu des quatre de `STATUTS_OUVERTS` et `STATUTS_CLOS`, et un historique d'alerte qui n'existe pas : la trace est portée par le journal d'audit chaîné. Il comporte désormais le responsable (spécialisation de l'analyste), les énumérations `Role` et `StatutAlerte`, le journal d'audit et l'accusé de lecture. Le tableau du modèle de données décrit les tables réellement créées (`alerts`, `notification_reads`, `users`, `sessions`, `revoked_tokens`, `login_attempts`, `audit_log`) et l'échantillon parquet.
+- **Données de démonstration datées.** `src/seed_demo.py` créait toutes les alertes à l'instant de l'amorçage : l'écran Pilotage affichait un délai de traitement nul et aucun dossier en souffrance. Ouvertures et clôtures sont désormais étalées sur deux semaines.
+- **Captures.** `scripts/captures_rapport.py` couvre aussi les écrans Pilotage, Accueil administrateur et IA Metrics ; ce dernier reste vide sans les artefacts de `models/`, et n'est donc pas repris dans le rapport.
+- **Deux défauts de tests.** `test_execution_de_production_est_unique_et_non_fuitee` et `test_tableau_contient_une_ligne_par_execution` échouaient sans le dossier `models/`, donc en intégration continue, alors que les autres tests du fichier s'ignorent dans ce cas ; ils sont désormais ignorés de même. `test_un_artefact_de_modele_n_est_lu_que_par_un_module` comparait des chemins écrits avec `/` à ceux que `relative_to` rend sous Windows, avec `\` ; la comparaison passe par `as_posix()`. Sans API ni modèles : 179 réussis, 64 ignorés, 0 échec.
