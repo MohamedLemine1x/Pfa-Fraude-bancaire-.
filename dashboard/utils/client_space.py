@@ -9,7 +9,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from utils.data_provider import get_transactions, get_alerts, update_alert, texte
+from utils.data_provider import get_transactions, get_alerts, modifier_alerte, texte
 from utils.style import html
 
 # Etats de l'alerte traduits du point de vue du client.
@@ -299,6 +299,11 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
 
 def _repondre(alert_id: str, reponse: str) -> None:
     """Enregistre la reponse du client ; l'analyste la verra dans son suivi."""
-    update_alert(alert_id, {"client_response": reponse})
-    st.session_state.pop("alerts", None)   # force le rechargement des alertes
+    ok, motif = modifier_alerte(alert_id, {"client_response": reponse})
+    if not ok:
+        # Le resultat etait ignore : un refus de l'API (dossier clos, API
+        # injoignable) laissait croire au client que sa reponse etait prise.
+        st.error(f"Votre reponse n'a pas pu etre enregistree : {motif}",
+                 icon=":material/error:")
+        return
     st.rerun()

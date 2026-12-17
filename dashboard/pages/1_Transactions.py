@@ -2,9 +2,8 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import streamlit as st
-import plotly.graph_objects as go
 import plotly.express as px
-from utils.data_provider import get_transactions, RISK_COLOR, RISK_BG
+from utils.data_provider import get_transactions, RISK_COLOR
 from utils.style import GLOBAL_CSS, cl, sidebar_nav
 from utils.auth import require_auth
 

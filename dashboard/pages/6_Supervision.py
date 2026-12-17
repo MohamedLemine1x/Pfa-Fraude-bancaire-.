@@ -152,9 +152,13 @@ with tab_users:
 
     c1, c2 = st.columns(2)
     with c1:
+        # La liste etait ecrite en dur sans le role `responsable` : choisir ce
+        # compte faisait tomber l'onglet (`.index` sur un role absent).
+        roles = list(ROLE_LABELS)
         new_role = st.selectbox(
-            "Role", ["admin", "analyst", "client"],
-            index=["admin", "analyst", "client"].index(entry["role"]),
+            "Role", roles,
+            index=roles.index(entry["role"]) if entry["role"] in roles else 0,
+            format_func=lambda r: ROLE_LABELS.get(r, r),
             disabled=is_self,
         )
         if st.button("Appliquer le role", disabled=is_self, icon=":material/badge:"):

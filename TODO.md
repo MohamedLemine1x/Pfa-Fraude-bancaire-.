@@ -25,7 +25,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 25.
 | Données de démonstration (`src/seed_demo.py`) et script de captures | 20.4 |
 | Vocabulaire de la barre latérale du client | 20.5 |
 | Purge périodique du journal d'audit, tests d'audit lus via l'API | 20.6 |
-| Rapport LaTeX : résultats des modèles, diagramme d'activité avec le client, captures, 117 tests | `PFA.tex` |
+| Rapport LaTeX : résultats des modèles, quatre rôles, diagrammes de classes et d'activité alignés sur le code, captures, 262 tests | `PFA.tex`, 26 |
 | Notifications : état « lu » persisté en base et servi par l'API, purge des accusés, modèle séparé du rendu, sélecteur CSS mort corrigé, groupement par ancienneté | 21 |
 | Écran « IA Metrics » : registre des entraînements, comparaison des exécutions, écart avant/après correction de fuite | 22 |
 | Bouton Retour du navigateur sans effet (entrée d'historique fantôme) | 22.8 |
@@ -35,6 +35,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 25.
 | Scission Explicabilité / IA Metrics : deux onglets redondants retirés, un artefact de modèle n'a plus qu'un lecteur | 24 |
 | Séparation des pouvoirs : l'admin perd les données nominatives, le responsable gagne réaffectation et clôture des contestations, accueil par rôle | 25 |
 | Tests qui effaçaient la contestation de démonstration : état rétabli, plus aucun test sauté | 25.8 |
+| Diagnostic complet : jetons révoqués à la déconnexion et à la désactivation, réaffectation contournée, valeurs libres, commentaire sur le dossier d'un collègue refusé, onglet Comptes planté sur `responsable`, refus muets, connexion React, journaux sous Windows | 27 |
 
 ---
 
@@ -83,6 +84,13 @@ dans `PFA.tex` (section « Résultats et analyse critique »).
   simulé), avec trace consultable.
 - **Graphes temporels** G(t1)…G(tn) sur la page Graphe.
 - **Écran de connexion React** : aucune capture dans le rapport.
+- **Bouton « assigner » sur l'écran Pilotage** : le responsable a le droit de
+  réaffecter, mais doit passer par le champ analyste de l'écran Alertes
+  (rapport, sections 23.8 et 25.9).
+- **Rejouer le banc d'essai et la validation croisée** depuis la correction de
+  la fuite : IA Metrics les affiche aujourd'hui comme faussés (section 22.7).
+- **Sortir l'onglet Audit de Supervision** en page propre, consultable par le
+  responsable sans lui ouvrir la révocation de jetons (section 24.5).
 
 ---
 
@@ -97,7 +105,8 @@ dans `PFA.tex` (section « Résultats et analyse critique »).
   `frontend/src/pages/` mais ne sont pas routés (rapport, section 13.6).
 - **Horodatages** : tous dérivés du `step` PaySim et situés en janvier 2024,
   ce qui interdit toute analyse de saisonnalité.
-
+- **Test instable** : un échec isolé observé une fois, jamais reproduit en quinze
+  exécutions suivantes (rapport, section 27.6). À surveiller dans *Actions*.
 ---
 
 ## Ce qu'il ne faut pas refaire

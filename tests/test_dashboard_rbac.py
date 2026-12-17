@@ -128,6 +128,22 @@ def test_supervision_reservee_a_l_admin(session_streamlit, monkeypatch):
 
 
 @pytest.mark.usefixtures("api_requise")
+@pytest.mark.parametrize("compte", ["responsable", "analyst", "client"])
+def test_supervision_administre_chaque_compte(session_streamlit, monkeypatch, compte):
+    """La liste des roles etait ecrite sans `responsable` : choisir ce compte
+    dans l'onglet Comptes faisait tomber la page (`.index` sur un role absent)."""
+    import streamlit as st
+
+    from src.api.security import _USERS
+
+    monkeypatch.setattr(st, "page_link", lambda *a, **k: None)
+    at = _lancer(session_streamlit, "dashboard/pages/6_Supervision.py", "admin", "admin")
+    next(s for s in at.selectbox if s.label == "Compte").set_value(compte).run()
+    assert not exceptions_reelles(at), exceptions_reelles(at)
+    assert next(s for s in at.selectbox if s.label == "Role").value == _USERS[compte]["role"]
+
+
+@pytest.mark.usefixtures("api_requise")
 @pytest.mark.parametrize("page", PAGES_PILOTAGE)
 def test_analyste_refuse_sur_le_pilotage(session_streamlit, page):
     """Le pilotage expose la charge nominative de l'equipe : il reste ferme a
@@ -152,7 +168,6 @@ def test_pilotage_ouvert_au_responsable(session_streamlit, role, monkeypatch):
 def test_responsable_voit_les_alertes_comme_un_analyste(session_streamlit):
     """Choix fonctionnel : le responsable porte la responsabilite des decisions
     de la cellule, il accede donc au meme perimetre de donnees que l'analyste."""
-    import streamlit as st
 
     at = _lancer(session_streamlit, "dashboard/pages/2_Alertes.py",
                  "responsable", "responsable")

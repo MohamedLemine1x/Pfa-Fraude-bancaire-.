@@ -40,6 +40,18 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
     expire_le  REAL NOT NULL
 );
 
+-- Revocation par compte : tout jeton emis avant l'instant indique est refuse.
+-- Revoquer jeton par jeton ne suffisait pas : la deconnexion ne connaissait
+-- que le jeton d'acces presente, et le jeton de rafraichissement restait
+-- utilisable 24 h pour en obtenir de nouveaux. La deconnexion ne revoque que
+-- les jetons de rafraichissement ; la desactivation, un changement de role ou
+-- de mot de passe revoquent aussi les jetons d'acces.
+CREATE TABLE IF NOT EXISTS revocations_compte (
+    compte_hash            TEXT PRIMARY KEY,
+    rafraichissement_avant REAL NOT NULL DEFAULT 0,
+    acces_avant            REAL NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     instant   REAL NOT NULL,
@@ -147,6 +159,28 @@ class SecurityStore:
     def count_revoked(self) -> int:
         with self._connect() as conn:
             return conn.execute("SELECT COUNT(*) FROM revoked_tokens").fetchone()[0]
+
+    def revoquer_compte(self, compte: str, instant: float, acces: bool = False) -> None:
+        """Refuse les jetons de rafraichissement du compte emis avant `instant`,
+        et ses jetons d'acces si `acces` est vrai."""
+        cle = empreinte(compte)
+        with self._connect() as conn:
+            conn.execute("INSERT OR IGNORE INTO revocations_compte (compte_hash) VALUES (?)",
+                         (cle,))
+            conn.execute("UPDATE revocations_compte SET rafraichissement_avant = ? "
+                         "WHERE compte_hash = ?", (instant, cle))
+            if acces:
+                conn.execute("UPDATE revocations_compte SET acces_avant = ? "
+                             "WHERE compte_hash = ?", (instant, cle))
+
+    def revocation_compte(self, compte: str) -> tuple[float, float]:
+        """(rafraichissement, acces) : instants avant lesquels les jetons du
+        compte sont refuses ; (0, 0) si aucune revocation."""
+        with self._connect() as conn:
+            r = conn.execute(
+                "SELECT rafraichissement_avant, acces_avant FROM revocations_compte "
+                "WHERE compte_hash = ?", (empreinte(compte),)).fetchone()
+        return (r[0], r[1]) if r else (0.0, 0.0)
 
     # ── Journal d'audit, chaine par empreinte ────────────────
     @staticmethod

@@ -3,20 +3,23 @@ import { request } from "../api/client";
 
 /** Charge un endpoint et expose les trois etats : chargement, erreur, donnees. */
 export function useApi(path) {
-    const [data, setData] = useState(null);
-    const [error, setError] = useState(null);
+    // Le resultat est memorise avec le chemin qui l'a produit : un changement
+    // de chemin rend l'ancien resultat caduc sans remise a zero synchrone dans
+    // l'effet, qui provoquait un rendu en cascade.
+    const [etat, setEtat] = useState({ path: null, data: null, error: null });
 
     useEffect(() => {
-        let annule = false;
-        setData(null);
-        setError(null);
         if (!path) return;          // path null : chargement volontairement ignore
+        let annule = false;
         request(path)
-            .then((d) => { if (!annule) setData(d); })
-            .catch((e) => { if (!annule) setError(e.message); });
+            .then((d) => { if (!annule) setEtat({ path, data: d, error: null }); })
+            .catch((e) => { if (!annule) setEtat({ path, data: null, error: e.message }); });
         return () => { annule = true; };
     }, [path]);
 
+    const courant = etat.path === path;
+    const data = courant ? etat.data : null;
+    const error = courant ? etat.error : null;
     return { data, error, loading: !data && !error };
 }
 

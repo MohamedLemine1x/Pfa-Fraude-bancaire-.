@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Sequence
 
 import networkx as nx
-import numpy as np
 import pandas as pd
 
 log = logging.getLogger(__name__)

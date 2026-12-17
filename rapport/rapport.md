@@ -3372,3 +3372,69 @@ Le rapport LaTeX (`PFA.tex`, hors dépôt) intègre les quatre rôles, les deux 
 - **Données de démonstration datées.** `src/seed_demo.py` créait toutes les alertes à l'instant de l'amorçage : l'écran Pilotage affichait un délai de traitement nul et aucun dossier en souffrance. Ouvertures et clôtures sont désormais étalées sur deux semaines.
 - **Captures.** `scripts/captures_rapport.py` couvre aussi les écrans Pilotage, Accueil administrateur et IA Metrics ; ce dernier reste vide sans les artefacts de `models/`, et n'est donc pas repris dans le rapport.
 - **Deux défauts de tests.** `test_execution_de_production_est_unique_et_non_fuitee` et `test_tableau_contient_une_ligne_par_execution` échouaient sans le dossier `models/`, donc en intégration continue, alors que les autres tests du fichier s'ignorent dans ce cas ; ils sont désormais ignorés de même. `test_un_artefact_de_modele_n_est_lu_que_par_un_module` comparait des chemins écrits avec `/` à ceux que `relative_to` rend sous Windows, avec `\` ; la comparaison passe par `as_posix()`. Sans API ni modèles : 179 réussis, 64 ignorés, 0 échec.
+
+---
+
+## 27. Diagnostic complet et corrections
+
+### 27.1 Méthode
+
+Le diagnostic a porté sur l'application entière, sur une copie amorcée par les données de démonstration (section 20.4), avec les trois services démarrés :
+
+- **parcours automatisé de l'interface** (Playwright, Chrome) : chaque écran pour chacun des quatre rôles, soit 44 combinaisons, en cliquant chaque onglet, bascule et bouton, et en relevant exceptions Streamlit, messages d'erreur et erreurs JavaScript ;
+- **balayage de l'API** : chaque point d'accès pour chaque rôle, puis des corps de requête invalides ;
+- **connexion réelle par l'écran React**, redirection vers Streamlit comprise ;
+- **analyse statique** : `ruff` sur le Python, `oxlint` et compilation pour le front ;
+- **suite de tests** exécutée quinze fois, pour repérer une instabilité.
+
+Ce qui fonctionnait déjà : aucune exception sur les écrans, chaque écran interdit renvoyé à l'accueil, aucune erreur 500 dans l'API, entrées invalides rejetées, front compilé sans erreur, jeton retiré de l'URL après connexion.
+
+### 27.2 Défauts de sécurité
+
+Tous ont été reproduits sur l'API en service avant d'être corrigés.
+
+| Défaut | Effet | Correction |
+|---|---|---|
+| Le jeton de rafraîchissement survivait à la déconnexion | Après un logout, il donnait de nouveaux accès pendant 24 h ; la déconnexion du dashboard ne révoquait aucun jeton | Révocation par compte (table `revocations_compte`) : la déconnexion refuse tout jeton de rafraîchissement émis avant elle ; le dashboard appelle désormais `/api/auth/logout`, après renouvellement si son jeton a expiré |
+| Un compte désactivé gardait son accès | Ni `get_current_user` ni le rafraîchissement ne consultaient l'état du compte ; le rôle était lu dans le jeton | Le compte et son rôle sont lus dans le registre à chaque requête. Désactivation, changement de rôle ou de mot de passe révoquent tous les jetons du compte, accès compris, et ferment ses sessions : une réactivation ne fait pas revivre les anciens jetons |
+| Un analyste pouvait prendre le dossier d'un collègue | Mettre son nom, ou vider le champ puis se l'attribuer : la réaffectation, réservée au responsable, était contournée | Sans le droit de réaffecter, deux mouvements seulement : prendre à son nom un dossier libre, ou rendre le sien |
+| L'API acceptait n'importe quelle valeur | Un statut inconnu (`XYZ`) faisait ensuite tomber le formulaire de la page Alertes ; la réponse du client était libre, et modifiable sur un dossier clos | Validateurs du schéma `AlertUpdate` (quatre statuts ; `contestee`, `reconnue` ou vide) ; réponse sur un dossier clos refusée (409) |
+
+Les jetons portent désormais un horodatage précis (`emis`) : `iat`, arrondi à la seconde, aurait fait refuser un jeton émis dans la même seconde qu'une déconnexion. La déconnexion ne révoque que les jetons de rafraîchissement ; les autres jetons d'accès du compte expirent d'eux-mêmes en quinze minutes, ce qui laisse intactes les autres sessions jusqu'à leur prochain renouvellement.
+
+### 27.3 Défauts fonctionnels
+
+- **L'analyste ne pouvait pas commenter le dossier d'un collègue.** Le formulaire de la page Alertes renvoyait l'analyste affiché, que l'API prenait pour une réaffectation : tout l'enregistrement était refusé. Le formulaire n'envoie plus que les champs modifiés (`champs_modifies`), et l'API ne contrôle que les changements effectifs d'affectation et de statut.
+- **L'onglet Comptes de Supervision plantait sur le compte `responsable`** : la liste des rôles, écrite en dur, ignorait ce rôle (`.index` sur une valeur absente). Elle provient désormais de `ROLE_LABELS`.
+- **Les refus étaient muets.** La page Alertes affichait « refusée par l'API » sans motif, et l'espace client ignorait le résultat de l'écriture : un refus laissait croire au client que sa réponse était prise. `modifier_alerte` rend le motif de l'API, affiché dans les deux écrans.
+- **Écran de connexion React** : message d'erreur en anglais (« Invalid credentials »), « [object Object] » lorsque l'API rejetait la saisie (liste d'erreurs de validation), et sous-titre réservant l'accès « aux analystes ». Les messages sont traduits selon le code de réponse.
+- **Journaux perdus sous Windows** : le séparateur « │ » n'existe pas en cp1252, et chaque ligne de journal du dashboard se perdait sur une erreur d'encodage (52 occurrences pendant le diagnostic). Séparateur ASCII, et sortie tolérante à tout caractère. Un `print` de `train_pipeline.py` contenant « → » aurait de même fait échouer l'entraînement à sa toute fin.
+
+### 27.4 Nettoyage
+
+Dix-sept imports inutilisés et un import en double retirés, deux f-strings sans variable corrigées, `datetime.utcnow()` (déprécié) remplacé sans changer le format stocké, et les trois avertissements du front levés : `useAuth` séparé du composant `AuthProvider`, `useApi` sans remise à zéro synchrone dans son effet, import inutilisé retiré.
+
+### 27.5 Tests
+
+| Fichier | Ajouts |
+|---|---|
+| `test_security.py` | Révocation à la déconnexion, compte désactivé puis réactivé, rôle lu dans le registre, compte inconnu (+4) |
+| `test_api_rbac.py` | Rafraîchissement refusé après logout, réaffectation contournée, commentaire sur le dossier d'un collègue, valeurs inconnues, réponse sur un dossier clos (+5) |
+| `test_hardening.py` | Valeurs refusées et acceptées par le schéma, format des journaux (+4) |
+| `test_dashboard_rbac.py` | Onglet Comptes pour chaque compte, `responsable` compris (+3) |
+| `test_renouvellement_jeton.py` | Motif d'un refus, erreurs de validation (+2) |
+| `test_contestation.py` | Formulaire limité aux champs modifiés (+1) |
+
+Quatre tests existants ont été adaptés : trois tests d'API choisissaient « la première alerte » et dépendaient de l'ordre des données, ou visaient un dossier clos où la réponse est désormais refusée ; un test de révocation créait un jeton pour un compte absent du registre. La fixture `session_streamlit` émet ses jetons au nom d'un compte réel, l'API vérifiant désormais leur existence.
+
+| Environnement | Réussis | Ignorés | Échecs |
+|---|---|---|---|
+| Sans API ni modèles (intégration continue) | 190 | 72 | 0 |
+| Trois services démarrés, données de démonstration | 252 | 10 | 0 |
+
+Les dix tests ignorés dans le second cas exigent un modèle entraîné. Chaque correction a par ailleurs été vérifiée dans le navigateur : commentaire enregistré sur le dossier d'un collègue, refus motivé de la clôture d'un dossier contesté, onglet Comptes sur le compte `responsable`, révocation à la déconnexion du dashboard, messages de connexion.
+
+### 27.6 Ce qui reste
+
+- **Un test instable** : un échec isolé lors d'une exécution, jamais reproduit en quinze exécutions suivantes ; il n'a pas pu être identifié.
+- **Avertissements de style non traités** : `Depends(...)` en valeur par défaut (usage normal de FastAPI), `zip()` sans `strict=`, assertions sur `Exception` générique dans quatre tests.
