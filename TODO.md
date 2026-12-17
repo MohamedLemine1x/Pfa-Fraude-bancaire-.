@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 et 20.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 25.
 
 | Point | Section |
 |---|---|
@@ -26,6 +26,15 @@ Le détail figure dans `rapport/rapport.md`, sections 19 et 20.
 | Vocabulaire de la barre latérale du client | 20.5 |
 | Purge périodique du journal d'audit, tests d'audit lus via l'API | 20.6 |
 | Rapport LaTeX : résultats des modèles, diagramme d'activité avec le client, captures, 117 tests | `PFA.tex` |
+| Notifications : état « lu » persisté en base et servi par l'API, purge des accusés, modèle séparé du rendu, sélecteur CSS mort corrigé, groupement par ancienneté | 21 |
+| Écran « IA Metrics » : registre des entraînements, comparaison des exécutions, écart avant/après correction de fuite | 22 |
+| Bouton Retour du navigateur sans effet (entrée d'historique fantôme) | 22.8 |
+| Reconnexion ramenant à la page quittée, filtrage du paramètre `retour` | 22.9 |
+| Audit des liens : déconnexion volontaire sans `retour`, libellé de la cloche côté client | 22.10 |
+| Quatrième rôle `responsable` et écran Pilotage ; Supervision recentrée sur la sécurité (onglets Équipe et Modèle retirés) | 23 |
+| Scission Explicabilité / IA Metrics : deux onglets redondants retirés, un artefact de modèle n'a plus qu'un lecteur | 24 |
+| Séparation des pouvoirs : l'admin perd les données nominatives, le responsable gagne réaffectation et clôture des contestations, accueil par rôle | 25 |
+| Tests qui effaçaient la contestation de démonstration : état rétabli, plus aucun test sauté | 25.8 |
 
 ---
 

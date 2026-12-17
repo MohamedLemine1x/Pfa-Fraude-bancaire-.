@@ -13,28 +13,82 @@ from __future__ import annotations
 
 import pandas as pd
 
+# Cycle de vie d'un dossier. Ces statuts etaient ecrits trois fois (deux
+# modules du dashboard, et l'API) ; ils vivent ici, aux cotes des regles qui
+# s'en servent : clore un dossier est une action soumise a autorisation.
+STATUTS_OUVERTS = ("EN_ATTENTE", "EN_COURS")
+STATUTS_CLOS = ("CONFIRME", "FAUX_POSITIF")
+
 # Perimetre de donnees de chaque role.
-ROLES_ANALYSE = ("admin", "analyst")
+#
+# Le responsable de la cellule fraude voit les memes donnees qu'un analyste :
+# il arbitre les dossiers et repartit la charge, ce qu'il ne peut faire sur des
+# agregats seuls. Ce qui le distingue est son ecran de pilotage.
+#
+# L'administrateur, lui, n'y figure PAS. Il exploite la plateforme ; il
+# n'instruit aucun dossier. Un administrateur qui lit toutes les transactions
+# nominatives et peut purger le journal d'audit est en mesure d'effacer la trace
+# de ce qu'il a consulte : c'est exactement ce que la separation des pouvoirs
+# interdit. Il conserve les agregats (/stats), dont il a besoin pour surveiller
+# la plateforme, et perd les lignes nominatives.
+ROLES_ANALYSE = ("analyst", "responsable")
 ROLE_ADMIN = ("admin",)
 ROLE_CLIENT = ("client",)
+# Pilotage de l'activite : le responsable seul. L'administrateur n'arbitre pas
+# la charge de la cellule, et le rendement nominatif des analystes ne le
+# regarde pas davantage que l'analyste lui-meme.
+ROLES_PILOTAGE = ("responsable",)
 
 # Pages du dashboard et roles qui y ont droit.
 ACCES_PAGES: dict[str, tuple[str, ...]] = {
-    "app": ROLES_ANALYSE + ROLE_CLIENT,     # accueil : contenu adapte au role
+    # Accueil : ouvert a tous, mais son contenu depend du role (l'administrateur
+    # y voit l'etat de la plateforme, pas les transactions).
+    "app": ROLES_ANALYSE + ROLE_CLIENT + ROLE_ADMIN,
     "1_Transactions": ROLES_ANALYSE,
     "2_Alertes": ROLES_ANALYSE,
     "3_Graphe": ROLES_ANALYSE,
     "4_Assistant": ROLES_ANALYSE,
     "5_Explainability": ROLES_ANALYSE,
     "6_Supervision": ROLE_ADMIN,
+    "9_IA_Metrics": ROLES_ANALYSE,
+    "10_Pilotage": ROLES_PILOTAGE,
     "7_Mes_Operations": ROLE_CLIENT,
     "8_Mes_Alertes": ROLE_CLIENT,
+}
+
+
+# Actions metier et roles qui en ont la charge.
+#
+# `ACCES_PAGES` dit qui *voit* un ecran ; cette table dit qui *agit*. Les deux
+# etaient confondus : le responsable disposait des memes ecritures que
+# l'analyste, si bien qu'aucune activite ne lui appartenait en propre.
+ACCES_ACTIONS: dict[str, tuple[str, ...]] = {
+    # Instruction d'un dossier : le metier de l'analyste.
+    "commenter": ROLES_ANALYSE,
+    "qualifier": ROLES_ANALYSE,
+    # S'attribuer un dossier libre : tout analyste le fait pour lui-meme.
+    "sattribuer": ROLES_ANALYSE,
+    # Donner un dossier a quelqu'un d'autre : c'est l'acte de repartir la
+    # charge, donc celui du responsable.
+    "reaffecter": ROLES_PILOTAGE,
+    # Clore un dossier conteste par son titulaire : l'analyste qui a instruit
+    # ne doit pas arbitrer la contestation de sa propre decision.
+    "clore_contestation": ROLES_PILOTAGE,
+    # Contester : le seul acte d'ecriture du client, sur sa propre alerte.
+    "contester": ROLE_CLIENT,
+    # Exploitation technique : sessions, comptes, purge, journal d'audit.
+    "exploiter": ROLE_ADMIN,
 }
 
 
 def roles_autorises(page: str) -> tuple[str, ...]:
     """Roles admis sur une page. Une page inconnue est fermee par defaut."""
     return ACCES_PAGES.get(page, ())
+
+
+def peut(action: str, role: str) -> bool:
+    """Le role a-t-il la charge de cette action ? Action inconnue : non."""
+    return role in ACCES_ACTIONS.get(action, ())
 
 
 def peut_voir_donnees_globales(role: str) -> bool:

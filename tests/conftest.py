@@ -20,7 +20,7 @@ def _mot_de_passe(user: str) -> str:
     return mot_de_passe_amorce(user)
 
 
-COMPTES = {u: _mot_de_passe(u) for u in ("mohamed", "analyst", "client")}
+COMPTES = {u: _mot_de_passe(u) for u in ("mohamed", "analyst", "client", "responsable")}
 
 
 def _service_up(url: str) -> bool:

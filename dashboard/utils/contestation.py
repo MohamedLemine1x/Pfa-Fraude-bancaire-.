@@ -13,7 +13,9 @@ from __future__ import annotations
 import pandas as pd
 
 CONTESTEE = "contestee"
-OUVERTS = ("EN_ATTENTE", "EN_COURS")
+# Source unique, partagee avec l'API : clore un dossier est une action
+# soumise a autorisation, les statuts vivent donc avec les regles d'acces.
+from src.api.authz import STATUTS_OUVERTS as OUVERTS
 
 
 def est_contestee(alerts: pd.DataFrame) -> pd.Series:

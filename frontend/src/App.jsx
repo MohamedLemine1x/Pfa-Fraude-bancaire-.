@@ -11,6 +11,22 @@ import Logo from "./components/Logo";
 // mais ne sont plus routes : ils constituent la base du portage ulterieur.
 const STREAMLIT_URL = import.meta.env.VITE_STREAMLIT_URL || "http://localhost:8501";
 
+// Un nom de page Streamlit, et rien d'autre : "/IA_Metrics", "/Alertes", "/".
+// Le parametre `retour` vient de l'URL, donc de l'exterieur. Le recopier tel
+// quel en ferait une redirection ouverte : une valeur comme
+// "//evil.com" ou "https://evil.com" emmenerait l'utilisateur ailleurs **avec
+// son jeton de remise de session** dans l'URL. Seule cette forme est acceptee.
+const PAGE_VALIDE = /^\/[A-Za-z0-9_]*$/;
+
+function cheminDeRetour() {
+    const brut = new URLSearchParams(window.location.search).get("retour");
+    return brut && PAGE_VALIDE.test(brut) ? brut : "/";
+}
+
+// Memorise avant la connexion : le formulaire remplace le contenu, mais l'URL
+// — et donc le parametre — survit a la bascule vers <Handoff>.
+const RETOUR = cheminDeRetour();
+
 function Handoff() {
     const { user } = useAuth();
     const [erreur, setErreur] = useState("");
@@ -18,7 +34,9 @@ function Handoff() {
     useEffect(() => {
         request("/api/auth/handoff", { method: "POST" })
             .then(({ handoff_token }) => {
-                window.location.replace(`${STREAMLIT_URL}/?t=${encodeURIComponent(handoff_token)}`);
+                window.location.replace(
+                    `${STREAMLIT_URL}${RETOUR}?t=${encodeURIComponent(handoff_token)}`,
+                );
             })
             .catch((e) => setErreur(e.message));
     }, []);

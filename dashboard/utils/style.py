@@ -295,21 +295,231 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 .sb-nt-tx b { color:#1a1a1a; font-weight:700; font-variant-numeric:tabular-nums; }
 .sb-count { font-size:9px; font-weight:800; color:#fff; background:#c53030;
             border-radius:999px; padding:2px 7px; min-width:20px; text-align:center; }
-/* lien discret sous le bloc notifications : ce n'est pas un item de navigation,
-   on neutralise donc le style "pilule" applique a tous les stPageLink de la sidebar */
-section[data-testid="stSidebar"] .st-key-sb-notif-link [data-testid="stPageLink-NavLink"] {
-    padding:7px 2px 0; margin:0; background:none !important; border:none !important;
+/* barre notifications en haut a droite */
+.st-key-top-notif-bar {
+    position: fixed;
+    top: 12px;
+    right: 76px;
+    z-index: 999990;
+    width: auto !important;
 }
-section[data-testid="stSidebar"] .st-key-sb-notif-link [data-testid="stPageLink-NavLink"] p {
-    font-size:11.5px !important; font-weight:600 !important; color:#9a7a1c !important;
+.st-key-top-notif-bar [data-testid="stPopoverButton"] {
+    background: #ffffff !important;
+    border: 1px solid #e5dfd4 !important;
+    border-radius: 999px !important;
+    padding: 4px 12px !important;
+    min-height: 34px !important;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.05) !important;
+    color: #1a1a1a !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    gap: 5px !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-section[data-testid="stSidebar"] .st-key-sb-notif-link [data-testid="stIconMaterial"] {
-    font-size:15px !important; color:#9a7a1c !important;
+.st-key-top-notif-bar [data-testid="stPopoverButton"]:hover {
+    background: #fdf8ef !important;
+    border-color: #c9a84c !important;
+    box-shadow: 0 4px 12px rgba(201,168,76,0.16) !important;
 }
-section[data-testid="stSidebar"] .st-key-sb-notif-link
-[data-testid="stPageLink-NavLink"]:hover :is(p, [data-testid="stIconMaterial"]) {
-    color:#b8942e !important;
+.st-key-top-notif-bar [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {
+    color: #6b6560 !important;
+    font-size: 17px !important;
 }
+.st-key-top-notif-bar [data-testid="stPopoverButton"]:hover [data-testid="stIconMaterial"] {
+    color: #b8942e !important;
+}
+.top-notif-wrap { min-width: 320px; max-width: 370px; font-family: 'Inter', system-ui, sans-serif; }
+.top-notif-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 10px; margin-bottom: 10px;
+    border-bottom: 1px solid #ece7de;
+}
+.top-notif-title { font-size: 12px; font-weight: 800; color: #1a1a1a; letter-spacing: 0.2px; }
+.top-notif-sub { display: block; font-size: 10.5px; color: #9a938b; margin-top: 1px; font-weight: 500; }
+.sb-count-zero { background: #e5dfd4 !important; color: #6b6560 !important; }
+.tn-list { display: flex; flex-direction: column; gap: 8px; max-height: 310px; overflow-y: auto; }
+.tn-card {
+    display: flex; gap: 10px; align-items: flex-start;
+    background: #faf8f5; border: 1px solid #e5dfd4;
+    border-left: 3px solid #c53030; border-radius: 10px;
+    padding: 9px 11px; transition: background 0.15s ease, border-color 0.15s ease;
+}
+.tn-card:hover { background: #fdf8ef; border-color: #d4b050; }
+.tn-body { min-width: 0; flex: 1; }
+.tn-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tn-pill {
+    font-size: 9px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(197,48,48,0.10); color: #c53030;
+}
+.tn-pill-client { background: rgba(201,168,76,0.16); color: #9a7a1c; }
+.tn-date { font-size: 10px; color: #9a938b; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tn-tx {
+    display: block; font-size: 12px; color: #4a4540; margin-top: 5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tn-tx b { color: #1a1a1a; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tn-acct { display: block; font-size: 10.5px; color: #8c857d; margin-top: 2px; font-family: 'JetBrains Mono', monospace; }
+.tn-empty {
+    text-align: center; padding: 18px 10px; color: #9a938b;
+    font-size: 12px; background: #faf8f5; border: 1px dashed #e5dfd4; border-radius: 10px;
+}
+.st-key-top-notif-list [data-testid="stButton"] > button {
+    width: 100%;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    background: #faf8f5 !important;
+    border: 1px solid #e5dfd4 !important;
+    border-left: 3px solid #c53030 !important;
+    border-radius: 10px !important;
+    padding: 8px 11px !important;
+    margin-bottom: 4px !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+}
+.st-key-top-notif-list [data-testid="stButton"] > button:hover {
+    background: #fdf8ef !important;
+    border-color: #d4b050 !important;
+    border-left-color: #c53030 !important;
+}
+.st-key-top-notif-list [data-testid="stButton"] > button p {
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+    color: #2d2a26 !important;
+    white-space: normal !important;
+    text-align: left !important;
+}
+.st-key-top-notif-list [class*="st-key-notif-read-"] [data-testid="stButton"] > button {
+    background: #f5f2ec !important;
+    border-left: 3px solid #d5cfc4 !important;
+    opacity: 0.72;
+}
+.st-key-top-notif-list [class*="st-key-notif-read-"] [data-testid="stButton"] > button:hover {
+    opacity: 1;
+}
+.st-key-top-notif-list [class*="st-key-notif-mark-"] [data-testid="stButton"] > button {
+    border-left: 1px solid #e5dfd4 !important;
+    background: #ffffff !important;
+    justify-content: center !important;
+    padding: 8px 6px !important;
+    min-height: 46px !important;
+}
+.st-key-top-notif-list [class*="st-key-notif-mark-"] [data-testid="stButton"] > button [data-testid="stIconMaterial"] {
+    font-size: 16px !important;
+    color: #9a7a1c !important;
+}
+.st-key-top-notif-markall [data-testid="stButton"] > button {
+    background: none !important;
+    border: none !important;
+    padding: 0 2px 6px !important;
+    min-height: 0 !important;
+    color: #9a7a1c !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    justify-content: flex-start !important;
+}
+.st-key-top-notif-markall [data-testid="stButton"] > button:hover {
+    color: #b8942e !important;
+}
+/* en-tete de tranche d'anciennete (Aujourd'hui / Cette semaine / Plus ancien) */
+.tn-group {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.7px;
+    text-transform: uppercase; color: #9a938b;
+    padding: 9px 2px 5px; margin-top: 2px;
+}
+.tn-group::after {
+    content: ""; flex: 1; height: 1px; background: #ece7de;
+}
+.tn-group-n {
+    order: 3; font-size: 9px; font-weight: 800; color: #8c857d;
+    background: #f0ece4; border-radius: 999px; padding: 1px 6px;
+}
+/* La gravite se lit sur le bord gauche de la carte : sa couleur est posee par
+   _bordures_gravite, le CSS ne connaissant pas le risque de chaque alerte. */
+.st-key-top-notif-list [class*="st-key-notif-unread-"] [data-testid="stButton"] > button {
+    border-left-width: 3px !important;
+}
+.st-key-top-notif-list [class*="st-key-notif-read-"] [data-testid="stButton"] > button {
+    /* Lu : le bord s'efface, la couleur de gravite ne doit plus attirer l'oeil. */
+    border-left-color: #d5cfc4 !important;
+}
+/* bouton "voir N de plus" */
+.st-key-top-notif-more [data-testid="stButton"] > button {
+    background: none !important; border: none !important;
+    padding: 7px 2px 0 !important; min-height: 0 !important;
+    color: #9a7a1c !important; font-size: 11px !important; font-weight: 600 !important;
+    justify-content: flex-start !important;
+}
+.st-key-top-notif-more [data-testid="stButton"] > button:hover { color: #b8942e !important; }
+.st-key-top-notif-link [data-testid="stPageLink-NavLink"] {
+    padding: 8px 2px 2px; margin: 0; background: none !important; border: none !important;
+}
+.st-key-top-notif-link [data-testid="stPageLink-NavLink"] p {
+    font-size: 12px !important; font-weight: 600 !important; color: #9a7a1c !important;
+}
+.st-key-top-notif-link [data-testid="stIconMaterial"] {
+    font-size: 15px !important; color: #9a7a1c !important;
+}
+.st-key-top-notif-link [data-testid="stPageLink-NavLink"]:hover :is(p, [data-testid="stIconMaterial"]) {
+    color: #b8942e !important;
+}
+
+/* Conteneur du script qui retire ?t= de l'URL (utils/auth.py) : hors flux,
+   sinon son interligne decale le contenu au premier chargement.
+   Le conteneur seul ne suffit pas : Streamlit l'enveloppe dans des blocs qui,
+   meme vides, comptent chacun pour un enfant du bloc vertical et en prennent
+   l'interligne. Les enveloppes sont donc sorties du flux avec lui. */
+.st-key-url-sans-jeton,
+[data-testid="stLayoutWrapper"]:has(> .st-key-url-sans-jeton),
+[data-testid="stElementContainer"]:has(iframe[title="st.iframe"][height="0"]) {
+    position: absolute; width: 0; height: 0; overflow: hidden;
+}
+
+/* ── page Pilotage ───────────────────────────────────────── */
+.pil-alerte {
+    background:#fde8e8; border:1px solid #f0c4c4; border-left:3px solid #c53030;
+    border-radius:10px; padding:10px 13px; margin-top:12px;
+    font-size:12.5px; font-weight:700; color:#9b2c2c;
+}
+.pil-note {
+    font-size:12px; color:#6b6560; line-height:1.7; margin-top:10px;
+    background:#faf8f5; border:1px dashed #e5dfd4; border-radius:9px; padding:9px 12px;
+}
+
+/* ── page IA Metrics ─────────────────────────────────────── */
+.ia-bandeau {
+    display: block; background: #fdf6e8; border: 1px solid #e3cf9a;
+    border-left: 3px solid #c9a84c; border-radius: 10px;
+    padding: 11px 14px; margin: 2px 0 14px;
+}
+.ia-bandeau-t { display:block; font-size:12.5px; font-weight:800; color:#8a6d14; }
+.ia-bandeau-s { display:block; font-size:12px; color:#6b6560; line-height:1.65; margin-top:4px; }
+.ia-section {
+    font-size: 10px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase;
+    color: #9a938b; margin: 16px 0 8px;
+}
+.ia-hint { font-size: 12px; color: #9a938b; margin: 2px 0 10px; line-height: 1.6; }
+.ia-note {
+    font-size: 12px; color: #6b6560; line-height: 1.7;
+    background: #faf8f5; border: 1px dashed #e5dfd4; border-radius: 9px;
+    padding: 9px 12px; margin-top: 10px;
+}
+.ia-ecart { font-size: 10.5px; color: #9a938b; margin-top: 2px; font-variant-numeric: tabular-nums; }
+/* matrice de confusion */
+.ia-conf { background:#fff; border:1px solid #e5dfd4; border-radius:12px; padding:12px 13px; }
+.ia-conf-t {
+    font-size:11.5px; font-weight:800; color:#1a1a1a; margin-bottom:9px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.ia-conf-g { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.ia-c { border-radius:8px; padding:8px 9px; }
+.ia-c b { display:block; font-size:16px; font-weight:800; font-variant-numeric:tabular-nums; }
+.ia-c span { display:block; font-size:9.5px; color:#6b6560; margin-top:1px; }
+.ia-c-tp { background:#f0f9f1; } .ia-c-tp b { color:#2f855a; }
+.ia-c-fp { background:#fdf8ef; } .ia-c-fp b { color:#b8942e; }
+.ia-c-fn { background:#fde8e8; } .ia-c-fn b { color:#c53030; }
+.ia-c-tn { background:#f7f5f1; } .ia-c-tn b { color:#4a4540; }
+.ia-conf-f { font-size:10.5px; color:#9a938b; margin-top:9px; font-variant-numeric:tabular-nums; }
 
 /* bloc session + bouton de deconnexion */
 .sb-sess { background:rgba(255,255,255,0.45); border:1px solid #ddd7cc;
@@ -674,6 +884,171 @@ def html(markup):
     st.markdown(flat, unsafe_allow_html=True)
 
 
+def _libelle_notification(n, est_client: bool) -> str:
+    """Texte d'une entree de la cloche. Le modele est dans utils/notifications."""
+    etat = "Lu" if n.lue else ("EN COURS" if est_client else "CONTESTÉE")
+    tete = f"**{etat}** · `{n.tx_id}` · **{n.montant:,.0f} €**"
+    if est_client:
+        return f"{tete}  \n{n.date}"
+    compte = f"Compte `{n.compte}` · " if n.compte else ""
+    return f"{tete}  \n{compte}score {n.score:.2f} · {n.date}"
+
+
+# Aspect de la cloche quand elle porte du non-lu. Emis a la demande et non dans
+# la feuille principale : le CSS ne connait pas le compteur, et rien ne
+# distinguait « 0 » de « 12 » avant d'ouvrir le menu.
+_CLOCHE_ACTIVE = """
+<style>
+/* Classe repetee a dessein : ces regles sont injectees avant la feuille
+   principale, qui les annulerait a specificite egale. */
+.st-key-top-notif-bar.st-key-top-notif-bar [data-testid="stPopoverButton"] {
+    background: #fdf6e8 !important;
+    border-color: #d4b050 !important;
+    color: #8a6d14 !important;
+    box-shadow: 0 2px 10px rgba(201,168,76,0.22) !important;
+}
+.st-key-top-notif-bar.st-key-top-notif-bar [data-testid="stPopoverButton"] [data-testid="stIconMaterial"] {
+    color: #b8942e !important;
+}
+</style>
+"""
+
+
+def _bordures_gravite(items) -> str:
+    """Colore le bord gauche de chaque carte selon le risque de l'alerte.
+
+    Une pastille posee en position absolue se decalait des que la carte
+    changeait de hauteur ; le bord gauche existe deja et suit la carte. Les
+    regles sont emises ici parce que le CSS ne connait pas le risque.
+    """
+    regles = [
+        f'.st-key-notif-unread-{n.alert_id}.st-key-notif-unread-{n.alert_id}'
+        f' [data-testid="stButton"] > button'
+        f'{{border-left-color:{n.couleur} !important}}'
+        for n in items if not n.lue
+    ]
+    return "<style>" + "".join(regles) + "</style>" if regles else ""
+
+
+def _rendre_cloche(al, user) -> None:
+    """Cloche de notifications, en haut a droite.
+
+    Ne decide rien : le flux, l'etat de lecture et le groupement viennent de
+    `utils.notifications`, afin que la cloche, le plan de charge et le filtre
+    de la page Alertes ne puissent pas diverger.
+    """
+    from utils import notifications as notif
+    from utils.data_provider import marquer_notifications
+
+    flux = notif.flux(al, user)
+    compteur = flux.non_lues
+    est_client = flux.est_client
+
+    # Annonce les arrivees pendant la session, sinon une contestation recue en
+    # cours de travail reste invisible jusqu'a l'ouverture du menu.
+    nouvelles = notif.nouvelles_depuis(flux, st.session_state,
+                                       f"notif_vues_{user['username']}")
+    if nouvelles:
+        quoi = "alerte" if est_client else "contestation"
+        pluriel = "s" if len(nouvelles) > 1 else ""
+        st.toast(f"{len(nouvelles)} nouvelle{pluriel} {quoi}{pluriel}",
+                 icon=":material/notifications_active:")
+
+    # Combien d'entrees detaillees : etendu a la demande, sans quitter la page.
+    cle_etendu = f"notif_etendu_{user['username']}"
+    limite = len(flux.items) if st.session_state.get(cle_etendu) else notif.PAR_PAGE
+    affichees = flux.items[:limite]
+    badge_cls = "sb-count" if compteur else "sb-count sb-count-zero"
+    if compteur:
+        st.markdown(_CLOCHE_ACTIVE, unsafe_allow_html=True)
+    if affichees:
+        st.markdown(_bordures_gravite(affichees), unsafe_allow_html=True)
+
+    with st._main:
+        with st.container(key="top-notif-bar"):
+            with st.popover(
+                f"{compteur}" if compteur else "0",
+                icon=":material/notifications:",
+                help=flux.titre_compteur,
+            ):
+                st.markdown(
+                    f'<div class="top-notif-wrap">'
+                    f'<div class="top-notif-head">'
+                    f'<div><span class="top-notif-title">{flux.titre}</span>'
+                    f'<span class="top-notif-sub">{flux.sous_titre}</span></div>'
+                    f'<span class="{badge_cls}" title="{flux.titre_compteur}">{compteur}</span>'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
+
+                if compteur:
+                    with st.container(key="top-notif-markall"):
+                        if st.button("Tout marquer comme lu", key="notif_mark_all_read",
+                                     icon=":material/done_all:"):
+                            marquer_notifications(lues=flux.cles_non_lues())
+                            st.rerun()
+
+                if affichees:
+                    with st.container(key="top-notif-list"):
+                        for titre_groupe, groupe in notif.grouper(affichees):
+                            st.markdown(
+                                f'<div class="tn-group">{titre_groupe}'
+                                f'<span class="tn-group-n">{len(groupe)}</span></div>',
+                                unsafe_allow_html=True,
+                            )
+                            for n in groupe:
+                                _rendre_entree(n, flux, est_client, marquer_notifications)
+
+                        restantes = len(flux.items) - len(affichees)
+                        if restantes > 0:
+                            with st.container(key="top-notif-more"):
+                                if st.button(f"Voir {restantes} de plus",
+                                             key="notif_voir_plus",
+                                             icon=":material/expand_more:"):
+                                    st.session_state[cle_etendu] = True
+                                    st.rerun()
+                else:
+                    st.markdown(f'<div class="tn-empty">{flux.message_vide}</div>',
+                                unsafe_allow_html=True)
+
+                with st.container(key="top-notif-link"):
+                    # Le libelle suit la cible : pour un client le lien mene a
+                    # « Mes alertes », et annoncer « toutes les alertes »
+                    # laissait croire qu'il verrait celles des autres comptes.
+                    st.page_link(
+                        flux.page_cible,
+                        label="Voir toutes mes alertes" if est_client
+                        else "Voir toutes les alertes",
+                        icon=":material/arrow_forward:",
+                    )
+
+
+def _rendre_entree(n, flux, est_client: bool, marquer) -> None:
+    """Une entree : la carte cliquable, puis sa bascule lu / non lu."""
+    col_carte, col_bascule = st.columns([5, 1], vertical_alignment="center")
+    with col_carte:
+        enveloppe = f"notif-read-{n.alert_id}" if n.lue else f"notif-unread-{n.alert_id}"
+        with st.container(key=enveloppe):
+            if st.button(_libelle_notification(n, est_client),
+                         key=f"notif_item_{n.alert_id}", use_container_width=True):
+                marquer(lues={n.cle: n.alert_id})
+                st.session_state["notif_alert_id"] = n.alert_id
+                st.switch_page(flux.page_cible)
+    with col_bascule:
+        with st.container(key=f"notif-mark-{n.alert_id}"):
+            if st.button(
+                "", key=f"notif_toggle_{n.alert_id}",
+                icon=":material/mark_email_unread:" if n.lue else ":material/done:",
+                help="Marquer comme non lu" if n.lue else "Marquer comme lu",
+                use_container_width=True,
+            ):
+                if n.lue:
+                    marquer(non_lues=[n.cle])
+                else:
+                    marquer(lues={n.cle: n.alert_id})
+                st.rerun()
+
+
 def sidebar_nav(*_args, **_kwargs):
     from utils import auth
     from utils.data_provider import get_transactions, get_alerts
@@ -689,12 +1064,24 @@ def sidebar_nav(*_args, **_kwargs):
     # Le perimetre vient de src/api/authz.py, partage avec l'API : sans cela les
     # chiffres globaux de la sidebar auraient fuite vers le client.
     from src.api.authz import filtrer_transactions, filtrer_alertes
+    from utils.data_provider import _sans_perimetre_nominatif
 
     df = filtrer_transactions(df, user["role"], user.get("account", ""))
     al = filtrer_alertes(al, user["role"], user.get("account", ""))
 
     total_tx = len(df)
-    if user["role"] == "client":
+    if _sans_perimetre_nominatif(user["role"]):
+        # L'administrateur n'a pas de lignes nominatives : l'apercu vient des
+        # agregats de /stats, les seuls chiffres dont il ait besoin.
+        from utils.data_provider import get_alert_stats
+
+        stats = get_alert_stats() or {}
+        total_tx = int(stats.get("total_transactions", 0))
+        nb_fraud = int(stats.get("fraud_count", 0))
+        par_statut = stats.get("alerts_by_status", {}) or {}
+        pending = int(par_statut.get("EN_ATTENTE", 0))
+        total_al = int(stats.get("alerts_total", 0))
+    elif user["role"] == "client":
         # Le client voit ses operations signalees (ses alertes) et celles encore
         # ouvertes, comme sur sa page : pas l'etiquette isFraud du jeu PaySim,
         # qui n'est pas une information dont il dispose.
@@ -705,8 +1092,10 @@ def sidebar_nav(*_args, **_kwargs):
     else:
         nb_fraud = int(df["isFraud"].sum())
         pending = int((al["status"] == "EN_ATTENTE").sum())
+    if not _sans_perimetre_nominatif(user["role"]):
+        total_al = len(al)
     fraud_pct = nb_fraud / total_tx * 100 if total_tx else 0
-    pending_pct = pending / len(al) * 100 if len(al) else 0
+    pending_pct = pending / total_al * 100 if total_al else 0
 
     caller = os.path.basename(inspect.stack()[1].filename)
     slug = "home" if caller == "app.py" else re.sub(r"^\d+_", "", caller[:-3])
@@ -761,7 +1150,14 @@ def sidebar_nav(*_args, **_kwargs):
         with st.container(key=f"nav-{key}"):
             st.page_link(page, label=label, icon=icon)
 
-    if user["role"] == "client":
+    if user["role"] == "admin":
+        # L'administrateur exploite la plateforme ; il n'instruit aucun dossier
+        # et n'arbitre pas la charge de la cellule. Son menu ne porte donc que
+        # ce dont il a la charge.
+        html('<div class="sb-section">Exploitation</div>')
+        nav("home",        "app.py",                  "Etat de la plateforme", ":material/monitor_heart:")
+        nav("Supervision", "pages/6_Supervision.py",  "Supervision",           ":material/shield_person:")
+    elif user["role"] == "client":
         html('<div class="sb-section">Mon espace</div>')
         nav("home",          "app.py",                      "Mon compte",       ":material/account_balance:")
         nav("MesOperations", "pages/7_Mes_Operations.py",   "Mes operations",   ":material/receipt_long:")
@@ -777,10 +1173,11 @@ def sidebar_nav(*_args, **_kwargs):
         nav("Graphe",         "pages/3_Graphe.py",         "Graphe transactionnel", ":material/hub:")
         nav("Assistant",      "pages/4_Assistant.py",      "Assistant",             ":material/search:")
         nav("Explainability", "pages/5_Explainability.py", "Explicabilite",         ":material/psychology:")
+        nav("IAMetrics",      "pages/9_IA_Metrics.py",      "IA Metrics",            ":material/monitoring:")
 
-        if user["role"] == "admin":
-            html('<div class="sb-section">Administration</div>')
-            nav("Supervision", "pages/6_Supervision.py", "Supervision", ":material/shield_person:")
+        if user["role"] == "responsable":
+            html('<div class="sb-section">Pilotage</div>')
+            nav("Pilotage", "pages/10_Pilotage.py", "Pilotage", ":material/insights:")
 
     html(f"""
     <div class="sb-overview">
@@ -794,79 +1191,13 @@ def sidebar_nav(*_args, **_kwargs):
             <div class="sb-ov-bar"><div style="width:{max(fraud_pct, 2):.1f}%;background:#c53030"></div></div>
         </div>
         <div class="sb-ov-row">
-            <div class="sb-ov-top"><span>{"Mes alertes ouvertes" if user["role"] == "client" else "Alertes en attente"}</span><b style="color:#b8942e">{pending}/{len(al)}</b></div>
+            <div class="sb-ov-top"><span>{"Mes alertes ouvertes" if user["role"] == "client" else "Alertes en attente"}</span><b style="color:#b8942e">{pending}/{total_al}</b></div>
             <div class="sb-ov-bar"><div style="width:{pending_pct:.1f}%;background:#c9a84c"></div></div>
         </div>
     </div>
     """)
 
-    _RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#b8942e", "FAIBLE": "#48bb78"}
-    client = user["role"] == "client"
-    if client:
-        # Meme vocabulaire que sa page "Mes alertes" : ni score ni niveau du
-        # modele, seulement ses alertes encore en cours, les plus recentes d'abord.
-        from utils.contestation import OUVERTS
-
-        waiting = (al[al["status"].isin(OUVERTS)].sort_values("timestamp", ascending=False)
-                   if not al.empty else al)
-    else:
-        waiting = al[al["status"] == "EN_ATTENTE"].sort_values("ml_score", ascending=False)
-
-    # Les contestations du client priment : sans elles en tete, un dossier
-    # conteste n'etait vu que s'il etait assigne a l'analyste connecte et
-    # figurait parmi ses cinq premiers scores. Le client, lui, connait deja ses
-    # propres contestations : ce traitement ne concerne que l'equipe interne.
-    from utils.contestation import contestees_ouvertes
-
-    contestees = (contestees_ouvertes(al) if user["role"] != "client"
-                  else al.iloc[0:0])
-    nb_contestees = len(contestees)
-    compteur = nb_contestees or pending
-    titre_compteur = (f"{nb_contestees} dossier(s) conteste(s) par le client"
-                      if nb_contestees else f"{pending} alerte(s) en attente")
-
-    def _ligne(r, conteste: bool) -> str:
-        if client:
-            couleur, libelle = "#b8942e", "EN COURS D'EXAMEN"
-            detail = f"{r.tx_id} · <b>{r.amount:,.0f}</b> EUR"
-        else:
-            couleur = "#c53030" if conteste else _RISK_COLOR.get(r.risk_level, "#9a938b")
-            libelle = "CONTESTEE" if conteste else r.risk_level
-            detail = f"{r.tx_id} · <b>{r.amount:,.0f}</b> · score {r.ml_score:.2f}"
-        return (
-            f'<div class="sb-nt">'
-            f'<span class="sb-nt-dot" style="background:{couleur}"></span>'
-            f'<div class="sb-nt-body"><div class="sb-nt-top">'
-            f'<span class="sb-nt-lvl" style="color:{couleur}">{libelle}</span>'
-            f'<span class="sb-nt-date">{str(r.timestamp)[:10]}</span></div>'
-            f'<span class="sb-nt-tx">{detail}</span>'
-            f"</div></div>"
-        )
-
-    lignes = [_ligne(r, True) for r in contestees.head(3).itertuples()]
-    deja = set(contestees["alert_id"]) if nb_contestees else set()
-    for r in waiting.itertuples():
-        if len(lignes) >= 3:
-            break
-        if r.alert_id not in deja:
-            lignes.append(_ligne(r, False))
-    notif_rows = ("".join(lignes) if lignes
-                  else '<div class="sb-notif-empty">'
-                       f'{"Aucune alerte en cours." if client else "Aucune alerte en attente."}</div>')
-
-    html(f"""
-    <div class="sb-section" style="display:flex;justify-content:space-between;align-items:center">
-        <span>Notifications</span><span class="sb-count" title="{titre_compteur}">{compteur}</span>
-    </div>
-    <div class="sb-notif">{notif_rows}</div>
-    """)
-
-    with st.container(key="sb-notif-link"):
-        st.page_link(
-            "pages/8_Mes_Alertes.py" if user["role"] == "client" else "pages/2_Alertes.py",
-            label="Voir toutes les alertes",
-            icon=":material/arrow_forward:",
-        )
+    _rendre_cloche(al, user)
 
     html(f"""
     <div class="sb-section">Session</div>

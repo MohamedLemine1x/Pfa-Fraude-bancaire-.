@@ -16,6 +16,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 import streamlit as st
@@ -45,6 +46,9 @@ _K_LAST = "auth_last_activity"
 _K_FP = "auth_fingerprint"
 _K_MSG = "auth_notice"
 _K_REFUS = "auth_refus"
+# Marque une sortie voulue : la reconnexion repart alors de l'accueil, et non
+# de la page quittee. Hors de _AUTH_KEYS, pour survivre a _clear_auth_state.
+_K_SORTIE = "auth_sortie_voulue"
 
 _K_ACCT = "auth_account"
 _K_ANALYST = "auth_analyst_name"
@@ -55,6 +59,7 @@ _AUTH_KEYS = (_K_SID, _K_USER, _K_ROLE, _K_LOGIN_AT, _K_LAST, _K_ACCT, _K_ANALYS
 
 ROLE_LABELS = {
     "admin": "Administrateur",
+    "responsable": "Responsable cellule fraude",
     "analyst": "Analyste fraude",
     "client": "Client",
 }
@@ -128,12 +133,51 @@ def logout(notice: str | None = None) -> None:
               details={"origine": "dashboard"})
         destroy_session(sid)
     _clear_auth_state()
+    # Se deconnecter est un depart volontaire : ramener ensuite l'utilisateur
+    # sur la page qu'il vient de quitter n'a pas de sens, et ferait atterrir
+    # un collegue qui se connecte ensuite sur l'ecran du precedent.
+    st.session_state[_K_SORTIE] = True
     if notice:
         st.session_state[_K_MSG] = notice
     st.rerun()
 
 
 API_URL = os.getenv("FRAUDSCORE_API_URL", "http://localhost:8010")
+
+
+def _nettoyer_url_jeton() -> None:
+    """Retire `?t=` de l'URL en remplacant l'entree d'historique courante.
+
+    `st.query_params.clear()` **empile** une entree au lieu de remplacer la
+    courante. L'historique contenait donc deux entrees pointant sur la meme
+    page : `/?t=<jeton>` puis `/`. Le premier appui sur le bouton Retour du
+    navigateur ne faisait alors rien de visible — il revenait sur l'URL du
+    jeton, qui affiche exactement le meme ecran. Le bouton paraissait casse.
+
+    `history.replaceState` reecrit l'entree courante sans en creer : le jeton
+    disparait de l'URL, et Retour sort du dashboard comme attendu. Le script
+    s'execute dans une iframe de composant, d'ou `window.parent`.
+    """
+    import streamlit.components.v1 as components
+
+    # Le conteneur est sorti du flux par GLOBAL_CSS (.st-key-url-sans-jeton) :
+    # meme a hauteur nulle il compte pour un enfant du bloc vertical et
+    # decalait le titre de 16 px au premier chargement. La regle vit dans la
+    # feuille globale et non ici, car un st.markdown ajouterait lui aussi un
+    # enfant au flux. `display:none` empecherait l'iframe d'executer le script.
+    with st.container(key="url-sans-jeton"):
+        components.html(
+            """
+            <script>
+            const u = new URL(window.parent.location.href);
+            if (u.searchParams.has('t')) {
+                u.searchParams.delete('t');
+                window.parent.history.replaceState(null, '', u.toString());
+            }
+            </script>
+            """,
+            height=0,
+        )
 
 
 def _consume_handoff() -> None:
@@ -157,11 +201,11 @@ def _consume_handoff() -> None:
             timeout=5,
         )
     except requests.RequestException:
-        st.query_params.clear()
+        _nettoyer_url_jeton()
         st.session_state[_K_MSG] = "API injoignable : merci de vous reconnecter."
         return
 
-    st.query_params.clear()
+    _nettoyer_url_jeton()
     if resp.status_code != 200:
         st.session_state[_K_MSG] = "Lien de connexion expire : merci de vous reconnecter."
         return
@@ -222,7 +266,7 @@ def require_auth(role: str | tuple[str, ...] | None = None,
             f"{SESSION_ABSOLUTE_TIMEOUT // 3600} h atteinte). Merci de vous reconnecter."
         )
 
-    _rediriger_vers_connexion()
+    _rediriger_vers_connexion(page)
     st.stop()
 
 
@@ -249,16 +293,54 @@ def _deny(user: dict, needed: tuple[str, ...]) -> None:
 REACT_URL = os.getenv("FRAUDSCORE_REACT_URL", "http://localhost:5173")
 
 
-def _rediriger_vers_connexion() -> None:
+def chemin_page(page: str | None) -> str:
+    """Chemin URL Streamlit d'une page, deduit de son nom de fichier.
+
+    Streamlit retire le prefixe numerique : `9_IA_Metrics.py` est servi sur
+    `/IA_Metrics`. On le reconstruit ici plutot que de lire l'URL courante, qui
+    n'est pas accessible de maniere stable cote serveur.
+    """
+    if not page or page == "app":
+        return "/"
+    return "/" + re.sub(r"^\d+_", "", page)
+
+
+def libelle_page(page: str | None) -> str:
+    """Nom lisible d'une page, pour l'annoncer a l'utilisateur."""
+    if not page or page == "app":
+        return "Tableau de bord"
+    return re.sub(r"^\d+_", "", page).replace("_", " ")
+
+
+def url_connexion_react(retour: str) -> str:
+    """URL de l'ecran de connexion React, portant la page de retour.
+
+    Depuis l'accueil — ou apres une deconnexion voulue — aucun parametre n'est
+    ajoute : l'URL reste propre et React repart de la racine.
+    """
+    if not retour or retour == "/":
+        return REACT_URL
+    return f"{REACT_URL}/?retour={quote(retour, safe='/')}"
+
+
+def _rediriger_vers_connexion(page: str | None = None) -> None:
     """Renvoie vers l'ecran de connexion React.
 
     Le dashboard portait son propre formulaire, ce qui obligeait a maintenir
     deux ecrans de connexion identiques. L'authentification est desormais
     assuree par React seul ; Streamlit s'y rabat quand aucune session n'est
     valide (rechargement de page, session expiree).
+
+    La page d'origine est transmise a React en parametre `retour`, pour y
+    ramener l'utilisateur apres sa reconnexion. Sans cela, recharger
+    `/IA_Metrics` renvoyait toujours sur le tableau de bord, et il fallait
+    renaviguer a la main.
     """
     notice = st.session_state.pop(_K_MSG, "")
     message = notice or "Votre session n&rsquo;est plus valide."
+    sortie_voulue = st.session_state.pop(_K_SORTIE, False)
+    retour = "/" if sortie_voulue else chemin_page(page)
+    url_connexion = url_connexion_react(retour)
 
     st.markdown(
         """
@@ -273,6 +355,8 @@ def _rediriger_vers_connexion() -> None:
         .redir-nom { font-size:27px; font-weight:800; color:#1a1a1a; letter-spacing:-0.6px; }
         .redir-nom em { font-style:normal; color:#b8942e; }
         .redir-txt { font-size:13px; color:#6b6560; margin-top:14px; }
+        .redir-retour { text-align:center; font-size:12px; color:#9a938b; margin-top:10px; }
+        .redir-retour b { color:#6b6560; font-weight:700; }
         a[data-testid="stBaseLinkButton-primary"] {
             background:linear-gradient(135deg,#d4b050,#b8942e) !important;
             border:none !important; border-radius:10px !important;
@@ -295,17 +379,25 @@ def _rediriger_vers_connexion() -> None:
         ' 0 1.5-1.5 2.3-3.3 2.3s-3.2-.8-3.2-2.2" stroke-width="2.2"/></svg></div>'
         '<div class="redir-nom">Fraud<em>Score</em></div>'
         f'<div class="redir-txt">{message}<br>'
-        'Authentification sur l&rsquo;ecran de connexion FraudScore.</div></div>'
+        'Reconnectez-vous pour reprendre votre travail.</div></div>'
     )
     st.markdown(html_logo, unsafe_allow_html=True)
 
     # Streamlit execute ses composants dans une iframe en bac a sable, sans
     # droit de navigation : une redirection automatique y est bloquee. On
     # presente donc un bouton, qui a l'avantage d'etre toujours fiable.
-    gauche, centre, droite = st.columns([1, 1.1, 1])
+    gauche, centre, droite = st.columns([0.9, 1.4, 0.9])
     with centre:
-        st.link_button("Aller a la page de connexion", REACT_URL,
+        st.link_button("Se connecter", url_connexion,
                        icon=":material/login:", width="stretch", type="primary")
+        if retour != "/":
+            # Annoncer la destination : l'utilisateur quitte le dashboard pour
+            # un autre service, et doit savoir qu'il y reviendra au bon endroit.
+            st.markdown(
+                f'<div class="redir-retour">Vous serez ramene a '
+                f'<b>{libelle_page(page)}</b></div>',
+                unsafe_allow_html=True,
+            )
 
 
 def fmt_time(ts: float) -> str:

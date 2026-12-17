@@ -130,6 +130,18 @@ def _alertes_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
     return pd.DataFrame(d["alerts"])
 
 
+def _sans_perimetre_nominatif(role: str) -> bool:
+    """Le role n'a-t-il aucun dossier a instruire ?
+
+    L'API refuse les lignes nominatives a l'administrateur (403). On s'arrete
+    ici plutot que de provoquer ce refus a chaque rendu : l'ecran qui en a
+    besoin passe par get_alert_stats(), qui ne rend que des agregats.
+    """
+    from src.api.authz import peut_voir_donnees_globales
+
+    return not peut_voir_donnees_globales(role) and role != "client"
+
+
 def _contexte() -> tuple[str, str, str]:
     from utils.auth import api_token, current_user
 
@@ -143,13 +155,15 @@ def get_transactions() -> pd.DataFrame:
     Le dashboard ne lit plus les fichiers directement : l'autorisation est
     appliquee une seule fois, cote serveur (section 14.12 du rapport).
     """
-    if not _contexte()[2]:
+    role, _, jeton = _contexte()
+    if not jeton or _sans_perimetre_nominatif(role):
         return pd.DataFrame()
     return _avec_renouvellement(_transactions_api)
 
 
 def get_alerts() -> pd.DataFrame:
-    if not _contexte()[2]:
+    role, _, jeton = _contexte()
+    if not jeton or _sans_perimetre_nominatif(role):
         return pd.DataFrame()
     return _avec_renouvellement(_alertes_api)
 
@@ -175,6 +189,55 @@ def update_alert(alert_id: str, updates: dict) -> bool:
         _alertes_api.clear()
         return True
     log.warning("Mise a jour refusee (%s) pour %s", r.status_code, alert_id)
+    return False
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _accuses_api(role: str, compte: str, _jeton: str) -> set[str]:
+    return set(_appel("/api/notifications/reads", _jeton).get("lues", []))
+
+
+def get_notifications_lues() -> set[str]:
+    """Notifications deja lues par l'utilisateur, selon l'API.
+
+    L'etat de lecture etait conserve dans st.session_state : il disparaissait
+    au moindre rechargement de page. Il est desormais persiste en base, par
+    compte, et c'est l'API qui en decide le perimetre.
+    """
+    if not _contexte()[2]:
+        return set()
+    try:
+        return _avec_renouvellement(_accuses_api)
+    except requests.RequestException as e:
+        # L'API injoignable ne doit pas vider la cloche : on considere tout
+        # comme non lu plutot que de faire tomber la page.
+        log.warning("Accuses de lecture indisponibles : %s", e)
+        return set()
+
+
+def marquer_notifications(lues: dict[str, str] | None = None,
+                          non_lues: list[str] | None = None) -> bool:
+    """Enregistre des accuses de lecture. `lues` associe notif_key -> alert_id."""
+    if not _contexte()[2] or not (lues or non_lues):
+        return False
+    corps = {"lues": lues or {}, "non_lues": non_lues or []}
+
+    def _post(role: str, compte: str, jeton: str) -> requests.Response:
+        r = _ecriture_csrf().post(f"{API_URL}/api/notifications/reads", json=corps,
+                                  headers={"Authorization": f"Bearer {jeton}"}, timeout=15)
+        if r.status_code == 401:
+            raise JetonExpire("/api/notifications/reads")
+        return r
+
+    try:
+        r = _avec_renouvellement(_post)
+    except requests.RequestException as e:
+        log.warning("API injoignable pour les accuses de lecture : %s", e)
+        return False
+    if r.status_code == 200:
+        _accuses_api.clear()
+        return True
+    log.warning("Accuses de lecture refuses (%s)", r.status_code)
     return False
 
 
