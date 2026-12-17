@@ -24,32 +24,20 @@ _MODELS_DIR = _BASE / "models"
 _SHAP_SUMMARY = _MODELS_DIR / "shap_summary.json"
 _SHAP_VALUES = _MODELS_DIR / "shap_values.npy"
 _SHAP_X = _MODELS_DIR / "shap_X_sample.npy"
-_CV_RESULTS = _MODELS_DIR / "cv_results.json"
-_COMPARISON = _MODELS_DIR / "model_comparison.csv"
-
-METRIC_LABELS = {
-    "auc_pr": "AUC-PR", "auc_roc": "AUC-ROC", "f1": "F1-Score",
-    "precision": "Precision", "recall": "Recall",
-}
-MODEL_COLORS = {
-    "xgboost": "#c9a84c", "lightgbm": "#1a1a1a",
-    "random_forest": "#9a938b", "stacking": "#805ad5",
-}
-MODEL_LABELS = {
-    "xgboost": "XGBoost", "lightgbm": "LightGBM",
-    "random_forest": "Random Forest", "stacking": "Stacking Ensemble",
-}
 
 html("""
-<div class="page-title">Explicabilite · Pourquoi le modele decide-t-il ?</div>
-<div class="page-sub">Analyse SHAP, validation croisee temporelle et benchmark comparatif</div>
+<div class="page-title">Explicabilite · Pourquoi cette transaction a-t-elle ete signalee ?</div>
+<div class="page-sub">Analyse SHAP : ce qui pese dans le score, globalement puis dossier par dossier</div>
 """)
 
-tab_shap, tab_waterfall, tab_cv, tab_compare = st.tabs([
+# Cet ecran repond d'une transaction, pas du modele. La validation croisee et
+# le benchmark des algorithmes relevent du niveau modele et vivent sur l'ecran
+# IA Metrics, qui les compare entre entrainements : les garder ici faisait lire
+# les memes artefacts de banc d'essai par deux pages a la fois, dont une seule
+# signalait qu'ils sont anterieurs a la correction de fuite.
+tab_shap, tab_waterfall = st.tabs([
     "Importance des variables",
     "Analyse par transaction",
-    "Validation croisee",
-    "Benchmark des modeles",
 ])
 
 # ────────────────────────────────────────────────────────────
@@ -176,144 +164,3 @@ with tab_waterfall:
     Les contributions <span style="color:#c53030;font-weight:600">positives</span> augmentent
     la probabilite de fraude, les <span style="color:#c9a84c;font-weight:600">negatives</span>
     la diminuent. Le score predit = base + somme des contributions.</div>""")
-
-
-# ────────────────────────────────────────────────────────────
-# Tab 3 — Temporal Cross-Validation
-# ────────────────────────────────────────────────────────────
-with tab_cv:
-    if not _CV_RESULTS.exists():
-        st.warning("Resultats de validation croisee non disponibles.")
-        st.stop()
-
-    with open(_CV_RESULTS) as f:
-        cv_data = json.load(f)
-
-    st.write("")
-    k1, k2, k3 = st.columns(3)
-    k1.metric("AUC-PR", f"{cv_data['auc_pr_mean']:.4f}",
-              f"± {cv_data['auc_pr_std']:.4f}")
-    k2.metric("AUC-ROC", f"{cv_data['auc_roc_mean']:.4f}",
-              f"± {cv_data['auc_roc_std']:.4f}")
-    k3.metric("F1-Score", f"{cv_data['f1_mean']:.4f}",
-              f"± {cv_data['f1_std']:.4f}")
-
-    folds = pd.DataFrame(cv_data["folds"])
-
-    fig = go.Figure()
-    for metric, color, dash in [
-        ("auc_pr", "#c9a84c", "solid"),
-        ("auc_roc", "#1a1a1a", "dash"),
-        ("f1", "#9a938b", "dot"),
-    ]:
-        fig.add_trace(go.Scatter(
-            x=folds["fold"], y=folds[metric],
-            mode="lines+markers", name=METRIC_LABELS.get(metric, metric),
-            line=dict(color=color, width=2.5, dash=dash),
-            marker=dict(size=8, line=dict(width=1.5, color="white")),
-        ))
-    fig.update_layout(**cl(
-        height=360,
-        xaxis=dict(title="Fold temporel", dtick=1),
-        yaxis=dict(title="Score", range=[
-            max(0, folds[["auc_pr", "auc_roc", "f1"]].min().min() - 0.05), 1.02]),
-        legend=dict(orientation="h", y=1.12, x=0.5, xanchor="center",
-                    bgcolor="rgba(0,0,0,0)"),
-        plot_bgcolor="#faf7f2",
-    ))
-    fig.update_xaxes(gridcolor="#e5dfd4")
-    fig.update_yaxes(gridcolor="#e5dfd4")
-    st.plotly_chart(fig, use_container_width=True, theme=None)
-
-    st.dataframe(folds, use_container_width=True, hide_index=True,
-                  column_config={
-                      "fold": "Fold",
-                      "train_size": st.column_config.NumberColumn("Entrainement", format="%d"),
-                      "test_size": st.column_config.NumberColumn("Evaluation", format="%d"),
-                      "train_fraud_pct": st.column_config.NumberColumn("Fraude (train)", format="%.2f %%"),
-                      "test_fraud_pct": st.column_config.NumberColumn("Fraude (test)", format="%.2f %%"),
-                      "auc_pr": st.column_config.ProgressColumn("AUC-PR", min_value=0, max_value=1, format="%.4f"),
-                      "auc_roc": st.column_config.ProgressColumn("AUC-ROC", min_value=0, max_value=1, format="%.4f"),
-                      "f1": st.column_config.ProgressColumn("F1", min_value=0, max_value=1, format="%.4f"),
-                      "time_s": st.column_config.NumberColumn("Duree (s)", format="%.1f"),
-                  })
-
-    with st.expander("Protocole de validation"):
-        html("""<div style="font-size:12.5px;color:#6b6560;line-height:1.75">
-        La <b>validation croisee temporelle</b> (walk-forward) respecte l'ordre chronologique
-        des transactions pour eviter toute fuite de donnees temporelles :<br><br>
-        <div style="font-family:monospace;font-size:11px;color:#2d2a26;line-height:1.9;padding-left:8px">
-        Fold 1 &nbsp;: [===train===][eval]&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;<br>
-        Fold 2 &nbsp;: [======train======][eval]&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;&middot;<br>
-        Fold 3 &nbsp;: [==========train==========][eval]&middot;&middot;&middot;&middot;<br>
-        </div><br>
-        A chaque fold, le modele est entraine exclusivement sur des donnees anterieures
-        a la periode d'evaluation. L'ecart-type mesure la stabilite des performances
-        dans le temps et constitue un indicateur de robustesse du modele.
-        </div>""")
-
-
-# ────────────────────────────────────────────────────────────
-# Tab 4 — Model Benchmark
-# ────────────────────────────────────────────────────────────
-with tab_compare:
-    if not _COMPARISON.exists():
-        st.warning("Resultats de benchmark non disponibles.")
-        st.stop()
-
-    comp = pd.read_csv(_COMPARISON)
-    if "split" in comp.columns:
-        split_sel = st.radio(
-            "Jeu d'evaluation",
-            ["val", "test"],
-            horizontal=True,
-            format_func=lambda s: "Validation" if s == "val" else "Test (donnees non vues)",
-        )
-        comp = comp[comp["split"] == split_sel].reset_index(drop=True)
-
-    metrics = ["auc_pr", "auc_roc", "f1", "precision", "recall"]
-    display_metrics = [METRIC_LABELS[m] for m in metrics]
-
-    fig = go.Figure()
-    for _, row in comp.iterrows():
-        name = row["model"]
-        fig.add_trace(go.Bar(
-            name=MODEL_LABELS.get(name, name),
-            x=display_metrics,
-            y=[row[m] for m in metrics],
-            marker=dict(color=MODEL_COLORS.get(name, "#6b7280"),
-                        line=dict(width=0)),
-            text=[f"{row[m]:.3f}" for m in metrics],
-            textposition="outside",
-            textfont=dict(size=10),
-        ))
-    fig.update_layout(**cl(
-        height=420,
-        barmode="group",
-        yaxis=dict(range=[0, 1.12], title="Score"),
-        xaxis=dict(title=""),
-        legend=dict(orientation="h", y=1.12, x=0.5, xanchor="center",
-                    bgcolor="rgba(0,0,0,0)"),
-        plot_bgcolor="#faf7f2",
-        bargap=0.2,
-        bargroupgap=0.08,
-    ))
-    fig.update_yaxes(gridcolor="#e5dfd4")
-    st.plotly_chart(fig, use_container_width=True, theme=None)
-
-    display_comp = comp.copy()
-    display_comp["model"] = display_comp["model"].map(MODEL_LABELS).fillna(display_comp["model"])
-    st.dataframe(
-        display_comp[["model"] + metrics + ["threshold", "tp", "fp", "fn", "tn"]],
-        use_container_width=True, hide_index=True,
-        column_config={
-            "model": "Modele",
-            "auc_pr": st.column_config.ProgressColumn("AUC-PR", min_value=0, max_value=1, format="%.4f"),
-            "auc_roc": st.column_config.ProgressColumn("AUC-ROC", min_value=0, max_value=1, format="%.4f"),
-            "f1": st.column_config.ProgressColumn("F1-Score", min_value=0, max_value=1, format="%.4f"),
-            "precision": st.column_config.ProgressColumn("Precision", min_value=0, max_value=1, format="%.4f"),
-            "recall": st.column_config.ProgressColumn("Recall", min_value=0, max_value=1, format="%.4f"),
-            "threshold": st.column_config.NumberColumn("Seuil", format="%.3f"),
-            "tp": "VP", "fp": "FP", "fn": "FN", "tn": "VN",
-        },
-    )

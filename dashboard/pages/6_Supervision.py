@@ -2,12 +2,12 @@ import sys, os, json, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from utils.data_provider import get_transactions, get_alerts
-from utils.style import GLOBAL_CSS, CHART_LAYOUT, sidebar_nav, html
+from utils.data_provider import get_alert_stats
+from utils.style import GLOBAL_CSS, sidebar_nav, html
 from utils.auth import require_auth, fmt_time, ROLE_LABELS
+from utils import ml_metrics as _ML
 
 st.set_page_config(
     page_title="Supervision — FraudScore", layout="wide", initial_sidebar_state="expanded"
@@ -37,28 +37,40 @@ def _table(rows, columns=None):
     st.dataframe(pd.DataFrame(rows, columns=columns), width="stretch", hide_index=True)
 
 
-html('<div class="page-title">Supervision · Securite et pilotage</div>')
+html('<div class="page-title">Supervision · Securite de la plateforme</div>')
 html(
-    '<div class="page-sub">Sessions, comptes, charge des analystes et modele en '
-    "production — acces reserve aux administrateurs</div>"
+    '<div class="page-sub">Sessions, comptes, journal d\'audit et sante technique '
+    "— acces reserve aux administrateurs</div>"
 )
 
 sessions = sec.all_sessions()
 now = time.time()
 verrous_ip = sec.locked_ips()
 verrous_compte = sec.locked_accounts()
-best = _load_json("best_model.json") or {}
-al = get_alerts()
+# Agregats et non lignes nominatives : l'administrateur n'a plus de perimetre
+# d'instruction, /stats est la seule source de volumetrie qui lui reste ouverte.
+_stats = get_alert_stats() or {}
+_par_statut = _stats.get("alerts_by_status", {}) or {}
 
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.metric("Sessions actives", len(sessions))
 k2.metric("Verrouillages", len(verrous_ip) + len(verrous_compte))
 k3.metric("Jetons revoques", sec.count_revoked())
 k4.metric("Comptes", len(sec._USERS))
-k5.metric("Alertes a traiter", int((al["status"] == "EN_ATTENTE").sum()))
+k5.metric("Alertes a traiter", int(_par_statut.get("EN_ATTENTE", 0)))
 
-tab_sec, tab_users, tab_audit, tab_team, tab_model, tab_sys = st.tabs(
-    ["Securite", "Comptes", "Audit", "Equipe", "Modele", "Systeme"]
+# L'ecran est recentre sur la securite technique, qui releve de l'administrateur.
+# La charge de l'equipe est passee a l'ecran Pilotage (role responsable), et les
+# metriques du modele etaient redondantes avec l'ecran IA Metrics.
+tab_sec, tab_users, tab_audit, tab_sys = st.tabs(
+    ["Securite", "Comptes", "Audit", "Systeme"]
+)
+
+html(
+    '<div class="pil-note">La charge des analystes releve de l\'ecran <b>Pilotage</b> '
+    "(role responsable) et les metriques des modeles de l'ecran <b>IA Metrics</b> : "
+    "ni l'un ni l'autre n'est accessible a l'administrateur, qui exploite la "
+    "plateforme sans instruire de dossier.</div>"
 )
 
 # ══ Securite ════════════════════════════════════════════════
@@ -213,106 +225,6 @@ with tab_audit:
             for e in entrees
         ])
 
-# ══ Equipe ══════════════════════════════════════════════════
-with tab_team:
-    st.subheader("Charge par analyste")
-    load = al.groupby("analyst")["status"].value_counts().unstack(fill_value=0)
-    order = [c for c in ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"] if c in load]
-    load = load[order]
-
-    colors = {"EN_ATTENTE": "#c9a84c", "EN_COURS": "#9a938b",
-              "CONFIRME": "#c53030", "FAUX_POSITIF": "#48bb78"}
-    fig = go.Figure()
-    for status in order:
-        fig.add_bar(
-            x=load.index, y=load[status], name=status.replace("_", " ").capitalize(),
-            marker_color=colors[status],
-        )
-    fig.update_layout(**CHART_LAYOUT, barmode="stack", height=320,
-                      title="Alertes par analyste et par statut")
-    st.plotly_chart(fig, width="stretch")
-
-    treated = load.drop(columns=["EN_ATTENTE"], errors="ignore").sum(axis=1)
-    st.subheader("Avancement")
-    _table([
-        {
-            "Analyste": a,
-            "Total": int(load.loc[a].sum()),
-            "A traiter": int(load.loc[a].get("EN_ATTENTE", 0)),
-            "Traitees": int(treated[a]),
-            "Taux de traitement": f"{treated[a] / load.loc[a].sum() * 100:.0f} %",
-            "Faux positifs": f"{load.loc[a].get('FAUX_POSITIF', 0) / max(treated[a], 1) * 100:.0f} %",
-        }
-        for a in load.index
-    ])
-
-# ══ Modele ══════════════════════════════════════════════════
-with tab_model:
-    if not best:
-        st.warning(
-            "Aucun modele entraine dans models/. Lancez src/train_pipeline.py.",
-            icon=":material/warning:",
-        )
-    else:
-        m = st.columns(5)
-        m[0].metric("Algorithme", best.get("model", "?"))
-        m[1].metric("AUC-PR", f"{best.get('auc_pr', 0):.3f}")
-        m[2].metric("AUC-ROC", f"{best.get('auc_roc', 0):.3f}")
-        m[3].metric("F1", f"{best.get('f1', 0):.3f}")
-        m[4].metric("Seuil", f"{best.get('threshold', 0):.3f}")
-
-        c1, c2 = st.columns(2)
-        with c1:
-            st.subheader("Matrice de confusion (test)")
-            _table(
-                [
-                    ("Fraude", best.get("tp", 0), best.get("fn", 0)),
-                    ("Legitime", best.get("fp", 0), best.get("tn", 0)),
-                ],
-                columns=["Reel", "Predit fraude", "Predit legitime"],
-            )
-            if best.get("fp") == 0 and best.get("fn") == 0:
-                st.error(
-                    "Zero faux positif et zero faux negatif, avec toutes les metriques "
-                    "a 1.000 : sur de la detection de fraude, un tel resultat signale "
-                    "presque toujours une fuite de donnees dans les variables. "
-                    "A verifier avant toute mise en production.",
-                    icon=":material/warning:",
-                )
-
-        with c2:
-            shap = _load_json("shap_summary.json")
-            if shap:
-                st.subheader("Variables les plus influentes")
-                feats = sorted(
-                    shap["features"], key=lambda f: f["mean_abs_shap"], reverse=True
-                )[:8]
-                _table([
-                    {"Variable": f["feature"], "SHAP moyen": f"{f['mean_abs_shap']:.4f}"}
-                    for f in feats
-                ])
-
-        mc = os.path.join(_MODELS_DIR, "model_comparison.csv")
-        if os.path.exists(mc):
-            st.subheader("Modeles candidats")
-            st.dataframe(pd.read_csv(mc), width="stretch", hide_index=True)
-
-        cv = _load_json("cv_results.json")
-        if cv and cv.get("folds"):
-            st.subheader(f"Validation croisee · {cv.get('n_folds', '?')} plis")
-            _table([
-                {
-                    "Pli": f["fold"],
-                    "Train": f"{f['train_size']:,}",
-                    "Test": f"{f['test_size']:,}",
-                    "Fraude test": f"{f['test_fraud_pct']:.3f} %",
-                    "AUC-PR": f"{f['auc_pr']:.3f}",
-                    "F1": f"{f['f1']:.3f}",
-                    "Duree": f"{f['time_s']:.1f} s",
-                }
-                for f in cv["folds"]
-            ])
-
 # ══ Systeme ═════════════════════════════════════════════════
 with tab_sys:
     st.subheader("Donnees et artefacts")
@@ -320,7 +232,9 @@ with tab_sys:
         ("Base d'alertes", os.path.join(_ROOT, "data", "alerts.db")),
         ("Modele entraine", os.path.join(_MODELS_DIR, "best_model.joblib")),
         ("Valeurs SHAP", os.path.join(_MODELS_DIR, "shap_values.npy")),
-        ("Comparaison modeles", os.path.join(_MODELS_DIR, "model_comparison.csv")),
+        # Le chemin vient de ml_metrics, seul module a connaitre les artefacts
+        # de banc d'essai : l'inventaire constate leur presence, il ne les lit pas.
+        ("Comparaison modeles", str(_ML.FICHIER_BENCHMARK)),
     ]
     _table([
         {
@@ -333,17 +247,19 @@ with tab_sys:
         for label, p in paths
     ])
 
-    df = get_transactions()
     st.subheader("Volumetrie")
     _table(
         [
-            ("Transactions chargees", f"{len(df):,}"),
-            ("Fraudes etiquetees", f"{int(df['isFraud'].sum()):,}"),
-            ("Alertes en base", f"{len(al):,}"),
+            ("Transactions chargees", f"{int(_stats.get('total_transactions', 0)):,}"),
+            ("Fraudes etiquetees", f"{int(_stats.get('fraud_count', 0)):,}"),
+            ("Alertes en base", f"{int(_stats.get('alerts_total', 0)):,}"),
             ("Variables du modele", str(len(_load_json("feature_names.json") or []))),
         ],
         columns=["Indicateur", "Valeur"],
     )
+    html('<div class="pil-note">Chiffres agreges servis par <code>/stats</code>. '
+         "Le detail des dossiers releve de la cellule fraude : l'administrateur "
+         "n'accede pas aux lignes nominatives.</div>")
 
 st.info(
     "Sessions, verrouillages, jetons revoques et comptes sont stockes en memoire du "

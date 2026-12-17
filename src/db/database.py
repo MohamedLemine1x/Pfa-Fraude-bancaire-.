@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.notifications import SEPARATEUR
+
 log = logging.getLogger(__name__)
 
 _DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "alerts.db"
@@ -35,6 +37,23 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status);
 CREATE INDEX IF NOT EXISTS idx_alerts_risk ON alerts(risk_level);
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at DESC);
+
+-- Accuses de lecture des notifications, par utilisateur.
+--
+-- L'etat "lu" vivait dans st.session_state : un rechargement de page, une
+-- reconnexion ou un redemarrage du dashboard le perdait, et toutes les
+-- notifications deja traitees redevenaient non lues. Il est desormais persiste.
+--
+-- La cle porte `updated_at` et non le seul `alert_id` : une alerte modifiee
+-- apres sa lecture est un fait nouveau, qui doit re-solliciter l'analyste.
+CREATE TABLE IF NOT EXISTS notification_reads (
+    username   TEXT NOT NULL,
+    notif_key  TEXT NOT NULL,
+    alert_id   TEXT NOT NULL,
+    read_at    TEXT NOT NULL,
+    PRIMARY KEY (username, notif_key)
+);
+CREATE INDEX IF NOT EXISTS idx_notif_reads_user ON notification_reads(username);
 """
 
 
@@ -199,6 +218,69 @@ class AlertDatabase:
                 (analyste, statut, datetime.utcnow().isoformat(), cible["alert_id"]),
             )
         return cible["alert_id"]
+
+    # ------------------------------------------------------------------
+    # Accuses de lecture des notifications
+    # ------------------------------------------------------------------
+
+    def notifications_lues(self, username: str) -> set[str]:
+        """Cles de notification deja lues par cet utilisateur."""
+        if not username:
+            return set()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT notif_key FROM notification_reads WHERE username = ?",
+                (username,),
+            ).fetchall()
+        return {r["notif_key"] for r in rows}
+
+    def marquer_lues(self, username: str, cles: dict[str, str]) -> int:
+        """Enregistre des accuses de lecture. `cles` associe notif_key -> alert_id.
+
+        Idempotent : relire une notification deja lue ne change rien, et ne
+        reecrit pas sa date de lecture.
+        """
+        if not username or not cles:
+            return 0
+        now = datetime.utcnow().isoformat()
+        with self._connect() as conn:
+            cur = conn.executemany(
+                "INSERT OR IGNORE INTO notification_reads "
+                "(username, notif_key, alert_id, read_at) VALUES (?, ?, ?, ?)",
+                [(username, k, aid, now) for k, aid in cles.items()],
+            )
+        return cur.rowcount
+
+    def marquer_non_lues(self, username: str, cles: list[str]) -> int:
+        """Retire des accuses de lecture : la notification redevient non lue."""
+        if not username or not cles:
+            return 0
+        with self._connect() as conn:
+            cur = conn.executemany(
+                "DELETE FROM notification_reads WHERE username = ? AND notif_key = ?",
+                [(username, k) for k in cles],
+            )
+        return cur.rowcount
+
+    def purger_accuses_orphelins(self) -> int:
+        """Supprime les accuses qui ne peuvent plus servir.
+
+        Deux cas, sans quoi la table croit indefiniment :
+
+        - l'alerte n'existe plus ;
+        - l'accuse porte une version perimee de l'alerte. La cle contient
+          `updated_at` : chaque modification en cree une nouvelle, et les
+          precedentes ne seront plus jamais consultees.
+        """
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM notification_reads WHERE alert_id NOT IN "
+                "(SELECT alert_id FROM alerts) "
+                "OR notif_key NOT IN (SELECT alert_id || ? || COALESCE(updated_at, '') "
+                "FROM alerts)",
+                (SEPARATEUR,),
+            )
+        return cur.rowcount
 
     def count_alerts(self, filters: dict[str, Any] | None = None) -> int:
         query = "SELECT COUNT(*) FROM alerts"

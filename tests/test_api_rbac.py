@@ -17,7 +17,8 @@ ENDPOINTS_FILTRES = ["/alerts?limit=5", "/stats", "/transactions?limit=5"]
 
 @pytest.fixture(scope="module")
 def jetons(api):
-    return {r: api.login(r) for r in ("mohamed", "analyst", "client")}
+    return {r: api.login(r)
+            for r in ("mohamed", "analyst", "responsable", "client")}
 
 
 # ── Authentification ─────────────────────────────────────────
@@ -55,12 +56,20 @@ def test_dashboard_ecrit_avec_le_jeton_csrf(api, jetons):
     """
     import utils.data_provider as dp
 
-    sienne = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]["alert_id"]
-    r = dp._ecriture_csrf().patch(f"{dp.API_URL}/alerts/{sienne}",
-                                  json={"client_response": "reconnue"},
-                                  headers={"Authorization": f"Bearer {jetons['client']}"},
-                                  timeout=10)
-    assert r.status_code == 200
+    depart = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]
+    sienne = depart["alert_id"]
+    try:
+        r = dp._ecriture_csrf().patch(f"{dp.API_URL}/alerts/{sienne}",
+                                      json={"client_response": "reconnue"},
+                                      headers={"Authorization": f"Bearer {jetons['client']}"},
+                                      timeout=10)
+        assert r.status_code == 200
+    finally:
+        # Etat de depart retabli : sans cela la suite efface la contestation de
+        # demonstration, et les tests qui en ont besoin se contentent de sauter.
+        api.post(f"/alerts/{sienne}",
+                 {"client_response": depart.get("client_response") or ""},
+                 token=jetons["client"], methode="PATCH")
 
 
 def test_me_renvoie_role_et_compte(api, jetons):
@@ -94,19 +103,102 @@ def test_client_ne_voit_que_ses_alertes(api, jetons):
 
 def test_client_ne_modifie_que_sa_reponse(api, jetons):
     """Le PATCH acceptait toute modification de tout appelant authentifie."""
-    sienne = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]["alert_id"]
-    assert api.post(f"/alerts/{sienne}", {"client_response": "reconnue"},
-                    token=jetons["client"], methode="PATCH").status_code == 200
-    assert api.post(f"/alerts/{sienne}", {"status": "FAUX_POSITIF"},
-                    token=jetons["client"], methode="PATCH").status_code == 403
+    depart = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]
+    sienne = depart["alert_id"]
+    try:
+        assert api.post(f"/alerts/{sienne}", {"client_response": "reconnue"},
+                        token=jetons["client"], methode="PATCH").status_code == 200
+        assert api.post(f"/alerts/{sienne}", {"status": "FAUX_POSITIF"},
+                        token=jetons["client"], methode="PATCH").status_code == 403
+    finally:
+        # Ce test ecrasait la contestation de demonstration et ne la retablissait
+        # pas : chaque execution de la suite effacait le cas le plus parlant du
+        # produit, et privait d'objet les tests qui ont besoin d'une
+        # contestation ouverte.
+        api.post(f"/alerts/{sienne}",
+                 {"client_response": depart.get("client_response") or ""},
+                 token=jetons["client"], methode="PATCH")
 
 
 @pytest.mark.parametrize("endpoint", ENDPOINTS_GLOBAUX + ENDPOINTS_FILTRES)
-@pytest.mark.parametrize("role", ["mohamed", "analyst"])
+@pytest.mark.parametrize("role", ["analyst", "responsable"])
 def test_analystes_autorises(api, jetons, endpoint, role):
     if endpoint == "/model/info" and not api.get("/health").json().get("model_loaded"):
         pytest.skip("aucun modele entraine charge : /model/info repond 503 a juste titre")
     assert api.get(endpoint, token=jetons[role]).status_code == 200
+
+
+# ── Separation des pouvoirs de l'administrateur ──────────────
+@pytest.mark.parametrize("endpoint", ["/alerts?limit=5", "/transactions?limit=5"])
+def test_admin_refuse_sur_les_lignes_nominatives(api, jetons, endpoint):
+    """L'administrateur exploite la plateforme, il n'instruit aucun dossier.
+
+    Lire toutes les transactions nominatives ET pouvoir purger le journal
+    d'audit permettrait d'effacer la trace de ce qui a ete consulte.
+    """
+    assert api.get(endpoint, token=jetons["mohamed"]).status_code == 403
+
+
+@pytest.mark.parametrize("endpoint", ["/stats", "/model/info"])
+def test_admin_garde_les_agregats_et_le_dispositif(api, jetons, endpoint):
+    """La frontiere passe entre le dispositif et les donnees : il conserve les
+    agregats et la description du modele, dont il a besoin pour surveiller la
+    plateforme."""
+    if endpoint == "/model/info" and not api.get("/health").json().get("model_loaded"):
+        pytest.skip("aucun modele entraine charge")
+    assert api.get(endpoint, token=jetons["mohamed"]).status_code == 200
+
+
+def test_admin_ne_modifie_aucun_dossier(api, jetons):
+    alerte = api.get("/alerts?limit=1", token=jetons["analyst"]).json()["alerts"][0]
+    r = api.post(f"/alerts/{alerte['alert_id']}", {"comment": "x"},
+                 token=jetons["mohamed"], methode="PATCH")
+    assert r.status_code == 403
+
+
+# ── Ce qui appartient en propre au responsable ───────────────
+def _alerte_contestee_ouverte(api, jetons) -> str:
+    alertes = api.get("/alerts?limit=5000", token=jetons["analyst"]).json()["alerts"]
+    for a in alertes:
+        if (a.get("client_response") or "").strip() == "contestee" \
+                and a["status"] in ("EN_ATTENTE", "EN_COURS"):
+            return a["alert_id"]
+    pytest.skip("aucune alerte contestee et ouverte dans le jeu de demonstration")
+
+
+def test_l_analyste_s_attribue_un_dossier_mais_ne_reaffecte_pas(api, jetons):
+    """Prendre un dossier a son nom est a la portee de tout analyste ; le donner
+    a quelqu'un d'autre est l'acte de repartir la charge."""
+    alerte = api.get("/alerts?limit=1", token=jetons["analyst"]).json()["alerts"][0]
+    aid = alerte["alert_id"]
+    assert api.post(f"/alerts/{aid}", {"analyst": "A.Benali"},
+                    token=jetons["analyst"], methode="PATCH").status_code == 200
+    assert api.post(f"/alerts/{aid}", {"analyst": "S.Ould"},
+                    token=jetons["analyst"], methode="PATCH").status_code == 403
+    assert api.post(f"/alerts/{aid}", {"analyst": "S.Ould"},
+                    token=jetons["responsable"], methode="PATCH").status_code == 200
+    # Etat de depart retabli : ce test ne doit pas abimer les donnees de demo.
+    api.post(f"/alerts/{aid}", {"analyst": alerte.get("analyst") or "A.Benali"},
+             token=jetons["responsable"], methode="PATCH")
+
+
+def test_seul_le_responsable_clot_un_dossier_conteste(api, jetons):
+    """L'analyste qui a instruit n'arbitre pas la contestation de sa propre
+    decision : la cloture revient au responsable."""
+    aid = _alerte_contestee_ouverte(api, jetons)
+    depart = api.get(f"/alerts/{aid}", token=jetons["analyst"]).json()
+
+    assert api.post(f"/alerts/{aid}", {"status": "CONFIRME"},
+                    token=jetons["analyst"], methode="PATCH").status_code == 403
+    # Commenter reste permis : seule la cloture est reservee.
+    assert api.post(f"/alerts/{aid}", {"comment": "avis transmis au responsable"},
+                    token=jetons["analyst"], methode="PATCH").status_code == 200
+    assert api.post(f"/alerts/{aid}", {"status": "CONFIRME"},
+                    token=jetons["responsable"], methode="PATCH").status_code == 200
+
+    api.post(f"/alerts/{aid}", {"status": depart["status"],
+                                "comment": depart.get("comment") or ""},
+             token=jetons["responsable"], methode="PATCH")
 
 
 @pytest.mark.parametrize("role,attendu", [("mohamed", 200), ("analyst", 403), ("client", 403)])

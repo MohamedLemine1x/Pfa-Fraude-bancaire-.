@@ -28,6 +28,8 @@ from src.api.schemas import (
     AlertResponse,
     AlertUpdate,
     ModelInfo,
+    NotificationReadRequest,
+    NotificationReadResponse,
     enregistrements,
     PredictRequest,
     PredictResponse,
@@ -35,7 +37,9 @@ from src.api.schemas import (
     StatsResponse,
 )
 from src.api.authz import (peut_voir_donnees_globales, alerte_visible,
-                           filtrer_transactions, filtrer_alertes)
+                           filtrer_transactions, filtrer_alertes, peut,
+                           STATUTS_CLOS)
+from src.notifications import cle_notification
 from src.api.security import (
     ALLOWED_ORIGINS,
     HSTS_HEADER,
@@ -241,6 +245,10 @@ async def lifespan(app: FastAPI):
 # Retention du journal d'audit, en jours ; 0 desactive la purge.
 AUDIT_RETENTION_JOURS = int(os.getenv("AUDIT_RETENTION_JOURS", "90"))
 
+# Accuses de lecture acceptes en un appel : borne le cout d'un "tout marquer
+# comme lu" sur un gros perimetre, et le gaspillage d'une requete forgee.
+_NOTIF_MAX_PAR_APPEL = 500
+
 
 async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
     """Purge le journal d'audit au demarrage puis chaque jour.
@@ -258,6 +266,15 @@ async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
                          n, AUDIT_RETENTION_JOURS)
         except Exception:  # une purge ratee ne doit pas arreter l'API
             log.exception("Purge du journal d'audit en echec")
+        try:
+            # Les accuses de lecture portent `updated_at` : une alerte souvent
+            # modifiee en accumule, et une alerte supprimee laisse les siens.
+            if _db is not None:
+                n = await asyncio.to_thread(_db.purger_accuses_orphelins)
+                if n:
+                    log.info("Notifications : %d accuse(s) de lecture orphelin(s) purge(s)", n)
+        except Exception:
+            log.exception("Purge des accuses de lecture en echec")
         await asyncio.sleep(intervalle_s)
 
 
@@ -570,15 +587,36 @@ async def predict(
 
 
 def _deny_client(user: UserInfo) -> None:
-    """Endpoints d'analyse globale : reserves aux roles d'analyse.
+    """Ferme au seul client une description du dispositif.
 
-    La regle vient de src/api/authz.py, partagee avec le dashboard, afin que le
-    cloisonnement ne soit pas redefini a deux endroits (section 14.5)."""
-    if not peut_voir_donnees_globales(user.role):
+    /model/info decrit le modele — variables, seuil, version — et non des
+    transactions. L'administrateur y a donc acces au titre du controle des
+    artefacts, alors qu'il n'a plus acces aux lignes nominatives : la frontiere
+    passe entre le dispositif et les donnees, pas entre les roles.
+    """
+    if user.role == "client":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Role 'client' not authorized for this resource.",
         )
+
+
+def _exiger_donnees_nominatives(user: UserInfo, request: Request) -> str:
+    """Refuse les lignes nominatives a qui n'a pas de dossier a instruire.
+
+    L'administrateur exploite la plateforme ; il n'instruit rien. Il conserve
+    /stats, qui ne rend que des agregats. Le refus est journalise : une
+    tentative repetee est en soi un signal.
+    """
+    if peut_voir_donnees_globales(user.role) or user.role == "client":
+        return _USERS.get(user.user_id, {}).get("account", "")
+    audit("acces_refuse_donnees", acteur=user.user_id, ip=_get_client_ip(request),
+          details={"role": user.role, "motif": "role sans perimetre d'instruction"})
+    raise HTTPException(
+        status_code=403,
+        detail=(f"Role '{user.role}' n'a pas de perimetre d'instruction. "
+                "Les agregats restent disponibles sur /stats."),
+    )
 
 
 @app.get("/alerts", response_model=AlertListResponse)
@@ -601,10 +639,12 @@ async def list_alerts(
     if status_filter:
         filters["status"] = status_filter
 
+    compte_appelant = _exiger_donnees_nominatives(user, request)
+
     # Un client recoit ses propres alertes, filtrees ici : l'endpoint n'est plus
     # ferme, sinon son espace ne pourrait pas etre servi par l'API.
     if user.role == "client":
-        compte = _USERS.get(user.user_id, {}).get("account", "")
+        compte = compte_appelant
         toutes = pd.DataFrame(_db.get_alerts(filters=filters or None, limit=5000))
         siennes = filtrer_alertes(toutes, "client", compte) if not toutes.empty else toutes
         page = siennes.iloc[offset:offset + limit]
@@ -643,6 +683,47 @@ async def get_alert(
     return AlertResponse(**row)
 
 
+def _verifier_actions_dossier(user: UserInfo, profil: dict,
+                              existing: dict, updates: dict) -> None:
+    """Restrictions d'ecriture des roles qui instruisent un dossier.
+
+    Trois regles, declarees dans `ACCES_ACTIONS` de src/api/authz.py :
+
+    - qui n'instruit pas (l'administrateur) ne modifie aucun dossier ;
+    - s'attribuer un dossier libre est a la portee de tout analyste, mais le
+      donner a quelqu'un d'autre est l'acte de repartir la charge, donc celui
+      du responsable ;
+    - clore un dossier conteste par son titulaire revient au responsable :
+      l'analyste qui a instruit n'arbitre pas la contestation de sa propre
+      decision.
+    """
+    if not peut("commenter", user.role):
+        raise HTTPException(
+            status_code=403,
+            detail=(f"Role '{user.role}' n'instruit pas de dossier. "
+                    "La modification des alertes revient a la cellule fraude."),
+        )
+
+    if "analyst" in updates:
+        vise = (updates["analyst"] or "").strip()
+        soi = (profil.get("analyst_name") or "").strip()
+        # Se desassigner ou prendre un dossier a son nom reste permis a tous.
+        if vise and vise != soi and not peut("reaffecter", user.role):
+            raise HTTPException(
+                status_code=403,
+                detail=(f"Role '{user.role}' ne peut s'attribuer un dossier que "
+                        "pour lui-meme. La reaffectation revient au responsable."),
+            )
+
+    if updates.get("status") in STATUTS_CLOS and not peut("clore_contestation", user.role):
+        if str(existing.get("client_response") or "").strip() == "contestee":
+            raise HTTPException(
+                status_code=403,
+                detail=("Ce dossier est conteste par son titulaire : sa cloture "
+                        "revient au responsable de la cellule."),
+            )
+
+
 @app.patch("/alerts/{alert_id}", response_model=AlertResponse)
 async def update_alert(
     alert_id: str,
@@ -661,7 +742,8 @@ async def update_alert(
     # Autorisation : l'endpoint acceptait jusqu'ici n'importe quelle modification
     # de n'importe quel appelant authentifie, y compris un client sur l'alerte
     # d'un tiers. Chaque role ne peut desormais modifier que ce qui le concerne.
-    compte = _USERS.get(user.user_id, {}).get("account", "")
+    profil = _USERS.get(user.user_id, {})
+    compte = profil.get("account", "")
     if user.role == "client":
         if not alerte_visible(existing, user.role, compte):
             raise HTTPException(404, f"Alert {alert_id} not found")
@@ -676,6 +758,8 @@ async def update_alert(
             status_code=403,
             detail="client_response is set by the client, not by an analyst.",
         )
+    else:
+        _verifier_actions_dossier(user, profil, existing, updates)
 
     for k, v in updates.items():
         if isinstance(v, str):
@@ -685,11 +769,52 @@ async def update_alert(
     audit("modification_alerte", acteur=user.user_id, cible=alert_id,
           details={"champs": sorted(updates)})
     updated = _db.get_alert(alert_id)
+
+    # L'auteur d'une modification n'a pas a en etre notifie : la cle de
+    # notification porte `updated_at`, si bien qu'enregistrer un commentaire
+    # faisait reapparaitre l'alerte comme non lue a celui-la meme qui venait de
+    # la traiter. Son accuse de lecture est pose d'office sur la nouvelle cle.
+    _db.marquer_lues(
+        user.user_id,
+        {cle_notification(alert_id, updated.get("updated_at")): alert_id},
+    )
     log.info(
         "PATCH /alerts/%s by user=%s — updated: %s",
         alert_id, user.user_id, list(updates.keys()),
     )
     return AlertResponse(**updated)
+
+
+@app.get("/api/notifications/reads", response_model=NotificationReadResponse)
+async def notifications_reads(user: UserInfo = Depends(get_current_user)):
+    """Accuses de lecture du compte appelant.
+
+    Tous les roles y ont droit : chacun ne lit que les siens, le compte etant
+    pris dans le jeton et jamais dans la requete.
+    """
+    return NotificationReadResponse(lues=sorted(_db.notifications_lues(user.user_id)))
+
+
+@app.post("/api/notifications/reads", response_model=NotificationReadResponse)
+async def notifications_marquer(
+    body: NotificationReadRequest,
+    user: UserInfo = Depends(get_current_user),
+):
+    """Marque des notifications lues ou non lues, pour le compte appelant."""
+    lues = {
+        sanitize_input(k, 120): sanitize_input(v, 50)
+        for k, v in list(body.lues.items())[:_NOTIF_MAX_PAR_APPEL]
+    }
+    non_lues = [sanitize_input(k, 120) for k in body.non_lues[:_NOTIF_MAX_PAR_APPEL]]
+
+    if lues:
+        _db.marquer_lues(user.user_id, lues)
+    if non_lues:
+        _db.marquer_non_lues(user.user_id, non_lues)
+
+    audit("notifications_lecture", acteur=user.user_id,
+          details={"lues": len(lues), "non_lues": len(non_lues)})
+    return NotificationReadResponse(lues=sorted(_db.notifications_lues(user.user_id)))
 
 
 @app.get("/model/info", response_model=ModelInfo)
@@ -725,11 +850,11 @@ async def transactions(
     Le filtrage vient de src/api/authz.py : un client ne recoit que les
     operations de son compte, les autres roles recoivent l'ensemble.
     """
+    compte = _exiger_donnees_nominatives(user, request)
     df = _sample()
     if df.empty:
         return {"total": 0, "transactions": []}
 
-    compte = _USERS.get(user.user_id, {}).get("account", "")
     df = filtrer_transactions(df, user.role, compte)
     page = df.iloc[offset:offset + limit]
     # Acces a des donnees financieres nominatives : on trace qui consulte quoi.

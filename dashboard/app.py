@@ -14,6 +14,17 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
 user = require_auth()
 
+# L'accueil sert quatre roles : chacun est rendu par son propre module plutot
+# que par des branchements dans un fichier commun. L'administrateur y voit
+# l'etat de la plateforme, le client son compte, la cellule fraude la detection.
+if user["role"] == "admin":
+    from utils import accueil_admin
+
+    with st.sidebar:
+        sidebar_nav()
+    accueil_admin.rendre(user)
+    st.stop()
+
 if user["role"] == "client":
     from utils import client_space as cs
 
@@ -66,8 +77,8 @@ html("""
 """)
 
 # ── Plan de charge de l'analyste connecte ───────────────────
-# L'administrateur pilote l'ensemble (onglet Equipe de la Supervision) ;
-# l'analyste, lui, a d'abord besoin de SES dossiers.
+# Le responsable pilote l'ensemble (ecran Pilotage) ; l'analyste, lui, a
+# d'abord besoin de SES dossiers.
 if user["role"] == "analyst" and user.get("analyst_name"):
     from utils.workload import plan_de_charge
 

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS users (
 PROFILS_INITIAUX = [
     {"username": "mohamed", "role": "admin", "account": "", "analyst_name": ""},
     {"username": "analyst", "role": "analyst", "account": "", "analyst_name": "A.Benali"},
+    {"username": "responsable", "role": "responsable", "account": "", "analyst_name": ""},
     {"username": "client", "role": "client", "account": "C803116137", "analyst_name": ""},
 ]
 
@@ -76,19 +77,26 @@ class UserStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
-            vide = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
-        if vide and hacher:
-            self._amorcer(hacher)
+            presents = {
+                r[0] for r in conn.execute("SELECT username FROM users").fetchall()
+            }
+        # Un profil ajoute apres la premiere mise en service (le responsable, par
+        # exemple) doit etre cree sur une base deja peuplee : on amorce des qu'un
+        # profil initial manque, l'insertion etant idempotente.
+        manquants = [p for p in PROFILS_INITIAUX if p["username"] not in presents]
+        if manquants and hacher:
+            self._amorcer(hacher, manquants)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def _amorcer(self, hacher) -> None:
+    def _amorcer(self, hacher, profils=None) -> None:
+        profils = PROFILS_INITIAUX if profils is None else profils
         maintenant = time.time()
         with self._connect() as conn:
-            for p in PROFILS_INITIAUX:
+            for p in profils:
                 conn.execute(
                     "INSERT OR IGNORE INTO users (username, password_hash, role, "
                     "account, analyst_name, active, created_at, updated_at) "
@@ -96,7 +104,7 @@ class UserStore:
                     (p["username"], hacher(mot_de_passe_amorce(p["username"])),
                      p["role"], p["account"], p["analyst_name"], maintenant, maintenant),
                 )
-        log.info("Registre d'utilisateurs amorce (%d comptes)", len(PROFILS_INITIAUX))
+        log.info("Registre d'utilisateurs amorce (%d comptes)", len(profils))
 
     # ── Lecture ──────────────────────────────────────────────
     def get(self, username: str) -> dict[str, Any] | None:

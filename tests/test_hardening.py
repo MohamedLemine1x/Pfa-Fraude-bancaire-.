@@ -11,8 +11,11 @@ from src.api import authz, security as sec
 # ── 1. Source unique des regles d'autorisation ───────────────
 def test_pages_declarees_une_seule_fois():
     assert authz.roles_autorises("6_Supervision") == ("admin",)
-    assert authz.roles_autorises("2_Alertes") == ("admin", "analyst")
+    assert authz.roles_autorises("2_Alertes") == ("analyst", "responsable")
     assert authz.roles_autorises("8_Mes_Alertes") == ("client",)
+    # Le pilotage expose la charge nominative de l'equipe : il est ferme a
+    # l'analyste, qui n'a pas a consulter le rendement de ses collegues.
+    assert authz.roles_autorises("10_Pilotage") == ("responsable",)
 
 
 def test_page_inconnue_fermee_par_defaut():
@@ -28,7 +31,11 @@ def _jeu():
     })
 
 
-@pytest.mark.parametrize("role,attendu", [("admin", 3), ("analyst", 3), ("client", 2)])
+# L'administrateur ne figure plus parmi les roles d'analyse : il ne recoit
+# aucune ligne nominative, comme un role inconnu.
+@pytest.mark.parametrize("role,attendu", [
+    ("admin", 0), ("analyst", 3), ("responsable", 3), ("client", 2),
+])
 def test_filtrage_par_role(role, attendu):
     assert len(authz.filtrer_transactions(_jeu(), role, "C1")) == attendu
 
@@ -263,3 +270,25 @@ def test_purge_desactivee_si_retention_nulle(monkeypatch):
     monkeypatch.setattr(m, "AUDIT_RETENTION_JOURS", 0)
     asyncio.run(m._purger_audit_periodiquement(intervalle_s=0.01))
     assert appels == []
+
+
+# ── Un artefact de modele, un seul lecteur ───────────────────
+@pytest.mark.parametrize("artefact", ["cv_results.json", "model_comparison.csv"])
+def test_un_artefact_de_modele_n_est_lu_que_par_un_module(artefact):
+    """Ces deux fichiers etaient lus par l'ecran Explicabilite ET par IA Metrics,
+    qui en presentaient les memes chiffres sous deux formes. Seul IA Metrics les
+    signale comme anterieurs a la correction de fuite (section 15), donc seul
+    IA Metrics doit les lire : un second lecteur reintroduirait une presentation
+    sans cet avertissement.
+    """
+    from conftest import ROOT
+
+    # `src/train_pipeline.py` les ecrit : c'est leur producteur, pas un lecteur.
+    attendu = ["dashboard/utils/ml_metrics.py", "src/train_pipeline.py"]
+    lecteurs = sorted(
+        str(f.relative_to(ROOT))
+        for d in ("src", "dashboard")
+        for f in (ROOT / d).rglob("*.py")
+        if artefact in f.read_text(encoding="utf-8")
+    )
+    assert lecteurs == attendu, f"{artefact} cite par {lecteurs}"

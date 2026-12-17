@@ -63,6 +63,22 @@ class AlertUpdate(BaseModel):
     client_response: Optional[str] = None
 
 
+class NotificationReadRequest(BaseModel):
+    """Accuses de lecture a enregistrer ou a retirer.
+
+    Le proprietaire n'y figure pas : il est deduit du jeton. Sans cela, un
+    appelant pourrait marquer lues les notifications d'un autre compte.
+    """
+    # notif_key -> alert_id ; l'alerte est conservee pour pouvoir purger les
+    # accuses dont l'alerte a disparu.
+    lues: Dict[str, str] = {}
+    non_lues: List[str] = []
+
+
+class NotificationReadResponse(BaseModel):
+    lues: List[str]
+
+
 def enregistrements(df) -> List[dict]:
     """Lignes d'un DataFrame pretes pour les schemas : valeurs manquantes en None.
 

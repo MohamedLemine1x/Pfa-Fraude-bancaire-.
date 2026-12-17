@@ -28,6 +28,13 @@
 16. [Suite de tests et mise en service](#16-suite-de-tests-et-mise-en-service)
 17. [Synthèse — architecture et sécurité](#17-synthèse--architecture-et-sécurité)
 18. [Conclusion](#18-conclusion)
+19. [Fermeture de la boucle de contestation et garde-fous](#19-fermeture-de-la-boucle-de-contestation-et-garde-fous)
+20. [Seconde liste de travaux](#20-seconde-liste-de-travaux)
+21. [Système de notifications : persistance et interface](#21-système-de-notifications--persistance-et-interface)
+22. [Écran « IA Metrics » : registre et comparaison des entraînements](#22-écran--ia-metrics--registre-et-comparaison-des-entraînements)
+23. [Quatrième rôle : le responsable de cellule et l'écran de pilotage](#23-quatrième-rôle--le-responsable-de-cellule-et-lécran-de-pilotage)
+24. [Scission des écrans : un écran, un métier](#24-scission-des-écrans--un-écran-un-métier)
+25. [Chaque acteur dans son rôle : restrictions par rôle](#25-chaque-acteur-dans-son-rôle--restrictions-par-rôle)
 
 ---
 
@@ -97,7 +104,7 @@ FraudScore/
 Navigateur ──> React (5173)          authentification
                  │  jeton de remise à usage unique
                  ▼
-           Streamlit (8501)          les 8 écrans
+           Streamlit (8501)         les 10 écrans
                  │  jeton JWT porté à chaque appel
                  ▼
             FastAPI (8010)           autorisation + données
@@ -270,10 +277,12 @@ Table HTML `matrix-table` croisant type d'opération × niveau de risque. Les ce
 
 ### 5.5 Explicabilité (`5_Explainability.py`)
 
-- **SHAP analysis** : feature importance globale et locale (waterfall)
-- **Cross-validation** : courbes AUC-PR, AUC-ROC, F1 par fold
-- **Comparaison des modèles** : XGBoost (`#c9a84c`), LightGBM (`#1a1a1a`), Random Forest (`#9a938b`), Stacking (`#805ad5`)
-- **Interprétation par transaction** : explication des décisions du modèle
+- **Importance des variables** : valeurs SHAP globales, la grille de lecture du score
+- **Analyse par transaction** : waterfall SHAP d'un dossier, contributions positives et négatives
+
+> Les onglets *Validation croisée* et *Benchmark des modèles* ont été retirés de cet écran :
+> ils relevaient du niveau modèle et faisaient double emploi avec l'écran IA Metrics
+> (section 24).
 
 ---
 
@@ -1004,6 +1013,8 @@ rôle dans la barre latérale étant la seule différence visible. Trois profils
 | `analyst` | Toutes les données de fraude | 6 pages |
 | `client` | **Son seul compte bancaire** | 3 pages |
 
+Un quatrième rôle, `responsable`, a été ajouté par la suite : voir la section 23.
+
 ### 12.2 Le contrôle est côté serveur, pas à l'affichage
 
 Masquer un lien de navigation ne protège rien : il suffit de saisir l'URL. La fonction
@@ -1482,7 +1493,7 @@ n'existe plus qu'à un seul endroit, l'API**, qui est désormais seule à authen
 
 ### 13.8 Architecture retenue : React pour l'authentification, Streamlit pour les écrans
 
-L'architecture a été révisée. Plutôt que de porter progressivement sept écrans — ce qui
+L'architecture a été révisée. Plutôt que de porter progressivement dix écrans — ce qui
 aurait laissé pendant plusieurs semaines une application React incomplète à côté d'un
 dashboard Streamlit complet —, le périmètre de chaque technologie a été clarifié :
 
@@ -1490,7 +1501,7 @@ dashboard Streamlit complet —, le périmètre de chaque technologie a été cl
 |---|---|
 | React (port 5173) | Authentification : écran de connexion et remise de session |
 | FastAPI (port 8010) | Authentification, autorisation, données |
-| Streamlit (port 8501) | Les sept écrans d'analyse et d'administration |
+| Streamlit (port 8501) | Les dix écrans d'analyse, de pilotage, d'administration et d'espace client |
 
 Les composants React déjà écrits (`Dashboard.jsx`, `Alertes.jsx`, `Supervision.jsx`,
 `Layout.jsx`) sont **conservés dans `src/pages/` mais ne sont plus routés**. Ils
@@ -2295,7 +2306,7 @@ La plateforme repose sur trois services, à démarrer dans cet ordre :
 # 1. API (authentification, autorisation, donnees)
 python3 -m uvicorn src.api.main:app --port 8010
 
-# 2. Dashboard Streamlit (les sept ecrans)
+# 2. Dashboard Streamlit (les neuf ecrans)
 cd dashboard && python3 -m streamlit run app.py --server.port 8501
 
 # 3. Front React (authentification)
@@ -2307,11 +2318,12 @@ session automatique vers le dashboard Streamlit (section 13.7).
 
 | Compte | Rôle | Périmètre |
 |---|---|---|
-| `mohamed` | Administrateur | 7 écrans, dont Supervision |
-| `analyst` | Analyste fraude | 6 écrans |
+| `mohamed` | Administrateur | 2 écrans : état de la plateforme et Supervision (section 25) |
+| `responsable` | Responsable cellule fraude | 8 écrans, dont Pilotage (section 23) |
+| `analyst` | Analyste fraude | 7 écrans |
 | `client` | Client | 3 écrans, limités au compte `C735323689` |
 
-Les mots de passe figurent dans `src/api/security.py`. Le compte de démonstration `admin` initial a été supprimé au profit de `mohamed`. Ce stockage en clair est un écart
+Les mots de passe proviennent de `.env` (`FRAUDSCORE_PWD_*`), lu par `mot_de_passe_amorce()` et absent du dépôt. Le compte de démonstration `admin` initial a été supprimé au profit de `mohamed`. Les empreintes sont hachées en base ; la conservation des mots de passe d'amorçage en clair dans `.env` reste un écart
 assumé pour un projet académique (section 14.7) : en production, ils proviendraient d'une
 base ou d'un gestionnaire de secrets.
 
@@ -2334,7 +2346,7 @@ Trois services, avec une responsabilité unique chacun.
 Navigateur ─> React (5173)      authentification, rien d'autre
                  │ jeton de remise à usage unique, 60 s
                  ▼
-           Streamlit (8501)     les 8 écrans
+           Streamlit (8501)    les 10 écrans
                  │ jeton JWT porté à chaque appel
                  ▼
             FastAPI (8010)      autorisation + données
@@ -2442,7 +2454,7 @@ La Phase 2 du projet FraudScore a permis de passer d'une conception théorique �
 - **Renommage** : transition de FraudGuard vers FraudScore sur l'ensemble de la codebase
 - **Contrôle d'accès par rôle** : trois profils (administrateur, analyste, client) aux périmètres de données disjoints, contrôlés côté serveur et non à l'affichage
 - **Journal d'audit scellé** : chaînage par empreinte rendant toute altération détectable, avec purge consignée
-- **Architecture hybride React / Streamlit** : React porte l'authentification, Streamlit les sept écrans d'analyse, reliés par une remise de session à usage unique
+- **Architecture hybride React / Streamlit** : React porte l'authentification, Streamlit les dix écrans, reliés par une remise de session à usage unique
 - **Suite de tests** : **117 tests**, exécutés à chaque *push* par intégration continue, couvrant les primitives de sécurité, la matrice d'autorisation de l'API, le cloisonnement du dashboard et les renforcements
 - **Autorisation centralisée** : les règles vivent dans un module unique (`src/api/authz.py`) et le dashboard lit ses données **via l'API**, de sorte que le cloisonnement ne soit plus écrit deux fois (sections 14.9 et 14.12)
 - **État de sécurité persisté** : sessions, verrouillages, jetons révoqués et journal d'audit survivent au redémarrage, identifiants stockés hachés
@@ -2661,3 +2673,691 @@ La page « Mes alertes » précise que le score du modèle n'est pas communiqué
 Les deux tests ignorés dans le second cas sont ceux de `/model/info`, faute de modèle entraîné dans la copie de démonstration.
 
 Restent ouverts : l'authentification à deux facteurs, la limitation de débit par utilisateur, la terminaison TLS, le portage React des écrans et les horodatages (voir `TODO.md`).
+
+---
+
+## 21. Système de notifications : persistance et interface
+
+Le système de notifications existait déjà (section 19.2, point 1.b) : une cloche en haut à droite, un compteur, une liste des contestations clients pour l'équipe interne et des alertes ouvertes pour le client. Son défaut n'était pas visible à l'usage immédiat, mais le rendait inutilisable sur la durée d'une vraie session de travail.
+
+### 21.1 Le défaut principal : l'état « lu » ne survivait à rien
+
+L'ensemble des accusés de lecture était conservé dans `st.session_state`, sous la clé `notif_read_<utilisateur>` :
+
+```python
+read_state_key = f"notif_read_{user['username']}"
+read_set: set[str] = st.session_state.setdefault(read_state_key, set())
+```
+
+Streamlit remet cet état à zéro au moindre rechargement de page, à la reconnexion et au redémarrage du service. Un analyste qui traitait ses contestations puis actualisait son navigateur retrouvait **toutes ses notifications en non lu**. Le bouton « Tout marquer comme lu » n'avait donc aucun effet durable, et le compteur ne mesurait rien.
+
+La correction persiste l'état en base, par compte. Une table dédiée est ajoutée dans `data/alerts.db` :
+
+```sql
+CREATE TABLE IF NOT EXISTS notification_reads (
+    username   TEXT NOT NULL,
+    notif_key  TEXT NOT NULL,
+    alert_id   TEXT NOT NULL,
+    read_at    TEXT NOT NULL,
+    PRIMARY KEY (username, notif_key)
+);
+```
+
+Conformément au principe retenu depuis la section 14.12, le dashboard n'écrit pas directement en base : deux endpoints exposent cet état, et c'est l'API qui en décide le périmètre.
+
+| Endpoint | Rôle |
+|---|---|
+| `GET /api/notifications/reads` | Accusés du compte appelant |
+| `POST /api/notifications/reads` | Marque des notifications lues (`lues`) ou non lues (`non_lues`) |
+
+Le compte propriétaire **ne figure pas dans le corps de la requête** : il est déduit du jeton. Sans cette précaution, un appelant authentifié pourrait marquer lues les notifications d'un autre compte, exactement le type de faille corrigé en section 14.5. Un appel est borné à 500 accusés (`_NOTIF_MAX_PAR_APPEL`), ce qui limite le coût d'un « tout marquer comme lu » sur un grand périmètre.
+
+### 21.2 Identité d'une notification, et l'auteur de sa propre modification
+
+Une notification est identifiée par l'alerte **et** son horodatage de dernière modification, et non par le seul `alert_id` : une alerte modifiée après avoir été lue est un fait nouveau, qui doit re-solliciter l'analyste. Ce format vit dans un module partagé, `src/notifications.py`, appelé par l'API comme par le dashboard — s'il était composé des deux côtés, la moindre divergence rendrait tout non lu en permanence, sans erreur visible.
+
+Ce choix produisait toutefois un effet indésirable : en enregistrant un commentaire, l'analyste modifiait `updated_at`, et l'alerte lui réapparaissait aussitôt comme non lue — à lui-même, qui venait de la traiter. `PATCH /alerts/{id}` pose donc d'office l'accusé de l'auteur sur la version qu'il vient d'écrire. Les autres analystes, eux, y restent sollicités.
+
+### 21.3 Croissance de la table et purge
+
+Chaque modification d'une alerte crée une clé ; les versions précédentes ne seront plus jamais consultées, et une alerte supprimée laisse les siennes derrière elle. Sans purge, la table croît indéfiniment. `purger_accuses_orphelins` retire les deux cas — alerte disparue, version périmée — et s'exécute au démarrage puis chaque jour, greffée sur la tâche qui purge déjà le journal d'audit (section 20.6).
+
+### 21.4 Séparation du modèle et du rendu
+
+La règle métier — qui voit quoi, dans quel ordre, avec quel libellé — était écrite au milieu de `dashboard/utils/style.py`, entremêlée avec le rendu, sur environ 120 lignes. Un correctif sur le comptage n'avait aucune chance d'être reporté sur le libellé ou sur le filtre de la page Alertes.
+
+Un module `dashboard/utils/notifications.py` porte désormais ce modèle, sur le modèle de `contestation.py` : `selectionner` dit ce qui est notifiable pour un rôle, `flux` y ajoute l'état de lecture, `grouper` range par ancienneté, `nouvelles_depuis` repère les arrivées. Il ne connaît pas Streamlit au-delà du dictionnaire de session, et se teste donc sans lancer le dashboard. `style.py` ne fait plus que l'afficher.
+
+### 21.5 Un défaut d'interface préexistant : un sélecteur CSS mort
+
+Tout le style de la cloche — pilule blanche, bordure, ombre, couleur de l'icône — était écrit sous ce sélecteur :
+
+```css
+.st-key-top-notif-bar [data-testid="stPopover"] > button
+```
+
+Or le bouton porte `data-testid="stPopoverButton"`, et l'attribut `help=` interpose trois conteneurs d'infobulle entre lui et `stPopover`. L'enfant direct n'existait donc pas : **aucune de ces six règles ne s'appliquait**, et la cloche affichait le bouton par défaut de Streamlit. Le sélecteur a été corrigé en `[data-testid="stPopoverButton"]`, qui ne dépend pas de la présence de l'infobulle. Un fragment de déclarations orphelines (sans sélecteur) suivi de quinze lignes dupliquées a également été retiré de la feuille.
+
+### 21.6 Améliorations d'interface
+
+- **La cloche signale son état.** Portant du non lu, elle passe en ambre ; à zéro, elle reste neutre. Rien ne distinguait auparavant 0 de 12 avant d'ouvrir le menu.
+- **Groupement par ancienneté.** Les entrées sont rangées sous « Aujourd'hui », « Cette semaine », « Plus ancien », tranches vides omises. Une date incomprise est rangée avec les plus anciennes plutôt que masquée : sinon le compteur mentirait.
+- **La gravité se lit sur la carte.** Le bord gauche prend la couleur du risque (`RISK_COLOR`, partagée avec le reste du dashboard) et s'efface en gris une fois l'entrée lue. Une pastille en position absolue avait été essayée d'abord : elle se décalait dès que la carte changeait de hauteur.
+- **Annonce des arrivées.** Une contestation reçue pendant que l'analyste travaille sur un autre écran déclenche un `st.toast`. Le premier affichage d'une session n'annonce rien, faute de quoi toute connexion produirait une annonce inutile.
+- **Au-delà de cinq entrées.** Un bouton « Voir N de plus » étend la liste sans quitter la page ; la cloche en montrait cinq, sans indiquer qu'il en existait d'autres.
+- **Repli silencieux.** Si l'API est injoignable, les accusés sont considérés absents plutôt que de faire tomber la page.
+
+### 21.7 Tests
+
+`tests/test_notifications.py` ajoute 25 tests, en deux volets comme ailleurs dans ce projet : les règles elles-mêmes, sans serveur, exécutables en intégration continue ; les accusés servis par l'API, qui exigent qu'elle tourne.
+
+| Propriété vérifiée | Défaut qu'elle garde |
+|---|---|
+| `test_api_accuse_survit_a_une_nouvelle_session` | Le défaut de la section 21.1 |
+| `test_api_accuses_cloisonnes_par_compte` | Un compte lisant l'état d'un autre |
+| `test_api_auteur_d_une_modification_n_est_pas_renotifie` | L'effet décrit en 21.2 |
+| `test_purge_ne_garde_que_la_version_courante` | La croissance décrite en 21.3 |
+| `test_aucune_notification_perdue_si_la_date_est_illisible` | Un compteur qui ne correspond plus à la liste |
+| `test_premier_affichage_n_annonce_rien` | Une annonce à chaque connexion |
+
+Le parcours a par ailleurs été rejoué dans un navigateur, pour les deux rôles : la cloche de l'analyste n'affiche que les contestations ouvertes, celle du client ses propres dossiers sans score ni niveau de risque (section 20.5) ; une notification marquée lue le reste **après reconnexion dans un contexte de navigation neuf**, ce qui est précisément ce que l'ancienne version ne faisait pas.
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| API démarrée sur les données de démonstration | 142 | 0 |
+
+Les 117 tests antérieurs passent sans modification.
+
+---
+
+## 22. Écran « IA Metrics » : registre et comparaison des entraînements
+
+### 22.1 Intention et choix technique
+
+Les résultats d'entraînement du projet existaient, mais dispersés dans quatre fichiers de `models/` qu'il fallait ouvrir à la main, et partiellement repris dans deux onglets de la page Explicabilité. Aucun écran ne permettait de **comparer des entraînements entre eux**.
+
+La demande portait sur un suivi d'expériences à la manière de **MLflow**. MLflow n'a pas été ajouté aux dépendances : son apport — un serveur de suivi, un dépôt `mlruns/`, l'instrumentation du pipeline — supposerait de relancer un entraînement complet pour disposer de la moindre donnée, alors que les artefacts existants suffisent à la comparaison recherchée. L'écran en reprend donc la **forme** (liste d'exécutions sélectionnables, comparaison métrique par métrique, coordonnées parallèles) en lisant les fichiers déjà produits. Le passage à un véritable MLflow reste ouvert : il suffirait de substituer la source dans `dashboard/utils/ml_metrics.py`, le reste de l'écran n'en dépendant pas.
+
+### 22.2 Un écueil : trois sources sur quatre sont antérieures à la correction de la fuite
+
+C'est le point qui a déterminé la conception de l'écran. Les artefacts de `models/` n'ont pas tous le même statut :
+
+| Source | Date | AUC-PR | Statut |
+|---|---|---|---|
+| `models/best_model.json` | 13 déc. | 0,8010 | Modèle servi par l'API |
+| `models/_avant_correction_fuite/best_model.json` | 13 déc. | 1,0000 | Sauvegarde d'avant correction |
+| `models/model_comparison.csv` | 10 déc. | 1,0000 | Banc d'essai, antérieur |
+| `models/cv_results.json` | 10 déc. | 0,9801 | Validation croisée, antérieure |
+
+Les trois dernières datent d'avant la correction de la fuite décrite en section 15 : le générateur PaySim vide intégralement le compte émetteur lors d'une fraude, si bien que toute variable croisant `amount` et `oldbalanceOrg` révélait la fraude par construction.
+
+Leur provenance n'est pas supposée. Le seuil de décision de la sauvegarde d'avant correction — `0,5496426820755005` — est **exactement** celui de la ligne `xgboost / test` du banc d'essai : les deux viennent du même entraînement. Les dates de fichiers le confirment.
+
+Afficher ces chiffres à côté de ceux du modèle de production, sans rien dire, aurait produit un écran où neuf exécutions sur dix affichent des métriques parfaites — c'est-à-dire exactement l'erreur de lecture que la section 15 s'emploie à corriger. Chaque exécution porte donc un indicateur `fuite`, un bandeau ouvre l'écran, les barres des exécutions concernées sont hachurées, et la colonne « Statut » distingue *Production*, *Fuite* et *Archive*.
+
+### 22.3 Organisation de l'écran
+
+Le modèle de données est isolé dans `dashboard/utils/ml_metrics.py`, qui ne connaît pas Streamlit et se teste donc sans lancer le dashboard — même principe que `contestation.py` et `notifications.py`. Une exécution y est un enregistrement figé : identifiant, modèle, jeu d'évaluation, métriques, matrice de confusion, paramètres, et les deux drapeaux `production` et `fuite`.
+
+La page `dashboard/pages/9_IA_Metrics.py` se limite à l'affichage, en quatre onglets :
+
+| Onglet | Contenu |
+|---|---|
+| **Exécutions** | Les dix exécutions en tableau sélectionnable, avec leurs cinq métriques et leur fichier d'origine |
+| **Comparaison** | Barres groupées des exécutions choisies, coordonnées parallèles au-delà de deux, matrices de confusion |
+| **Avant / après correction** | L'écart métrique par métrique entre le modèle servi et sa version d'avant correction |
+| **Validation croisée** | Les cinq replis temporels, moyennes et écarts-types |
+
+En haut de l'écran, cinq cartes donnent les métriques du modèle réellement servi par l'API. Elles sont toutes de la même teinte : ailleurs dans le dashboard la couleur porte un sens (rouge pour un risque élevé, vert pour un faux positif), et une précision de 0,949 affichée en rouge se serait lue comme un défaut.
+
+### 22.4 Ce que montre l'onglet « Avant / après »
+
+| Métrique | Avant correction | Après correction | Écart |
+|---|---|---|---|
+| AUC-PR | 1,0000 | 0,8010 | −0,1990 |
+| AUC-ROC | 1,0000 | 0,9736 | −0,0264 |
+| F1-Score | 1,0000 | 0,8009 | −0,1991 |
+| Précision | 1,0000 | 0,9490 | −0,0510 |
+| Rappel | 1,0000 | 0,6927 | −0,3073 |
+
+La lecture naïve serait celle d'une dégradation. C'est l'inverse : le modèle d'avant correction ne produisait que deux probabilités (0,450 et 0,550) et ne hiérarchisait donc aucun dossier, ce qui rendait la file prioritaire de l'analyste sans objet. Le modèle actuel écarte 94,9 % de faux positifs sur les dossiers qu'il signale, au prix d'un rappel de 0,693. L'onglet porte cette explication, de façon qu'un écart négatif ne soit pas pris pour une régression.
+
+### 22.5 Accès et navigation
+
+La page est ouverte aux rôles d'analyse (`admin`, `analyst`, et depuis la section 23 `responsable`) et fermée au client, par une entrée dans `ACCES_PAGES` de `src/api/authz.py` — la source unique des règles d'accès (section 14.5). Le lien figure dans la section *Investigation* de la barre latérale, après Explicabilité. Le contrôle a lieu avant tout rendu : masquer le lien ne protégerait rien, l'URL restant atteignable.
+
+### 22.6 Tests
+
+`tests/test_ml_metrics.py` ajoute 11 tests, et la page est versée aux tests de cloisonnement existants, qui vérifient qu'un client y est refusé.
+
+| Propriété vérifiée | Ce qu'elle garde |
+|---|---|
+| `test_execution_de_production_est_unique_et_non_fuitee` | Une seule exécution marquée production, et non faussée |
+| `test_les_executions_du_benchmark_sont_marquees_fuitees` | Un banc d'essai présenté comme un résultat courant |
+| `test_la_production_n_atteint_pas_des_metriques_parfaites` | Garde-fou : une métrique à 1,000 en production signalerait une nouvelle fuite |
+| `test_provenance_du_benchmark_etablie_par_le_seuil` | La correspondance de seuil qui établit la provenance (22.2) |
+| `test_artefact_tronque_est_ignore` | Un JSON incomplet faisant tomber l'écran entier |
+| `test_client_refuse_sur_les_pages_analyse[9_IA_Metrics]` | L'accès de la page par un client |
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| API démarrée sur les données de démonstration | 154 | 0 |
+
+### 22.7 Limites
+
+- Les exécutions sont **reconstituées** à partir d'artefacts, non journalisées au moment de l'entraînement : ni durée, ni horodatage précis, ni hyperparamètres complets. Un véritable MLflow les apporterait.
+- Le banc d'essai et la validation croisée n'ont pas été rejoués depuis la correction de la fuite ; les relancer donnerait une comparaison entre algorithmes enfin exploitable, et vaudrait mieux que les exécutions marquées *Fuite*.
+- Les matrices de confusion comparées portent sur des volumes très différents (194 373 transactions pour le modèle de production, 3 097 pour la sauvegarde d'avant correction) : leurs effectifs bruts ne sont pas directement comparables, seules leurs proportions le sont.
+
+### 22.8 Correctif : le bouton Retour du navigateur restait sans effet
+
+Signalé après coup, ce défaut touchait tout le dashboard, pas seulement le nouvel écran.
+
+Le front React redirige vers Streamlit par `window.location.replace` (`frontend/src/App.jsx`), ce qui retire la page de connexion de l'historique — c'est le comportement voulu. Le dashboard retirait ensuite le jeton de l'URL par `st.query_params.clear()`, dans `_consume_handoff` de `dashboard/utils/auth.py`. Or cette méthode **empile** une entrée d'historique au lieu de remplacer la courante. L'historique contenait donc deux entrées pointant sur le même écran :
+
+```
+[ /?t=<jeton> ]  →  [ / ]
+```
+
+Le premier appui sur Retour revenait sur `/?t=<jeton>`, qui affiche exactement la même page. L'utilisateur voyait l'URL changer et le contenu rester identique : le bouton paraissait cassé. Mesure avant correctif : `history.length = 3` dès l'arrivée, pour une seule page réellement visitée.
+
+La correction remplace l'appel par `_nettoyer_url_jeton()`, qui exécute `history.replaceState` et réécrit l'entrée courante sans en créer :
+
+```javascript
+const u = new URL(window.parent.location.href);
+if (u.searchParams.has('t')) {
+    u.searchParams.delete('t');
+    window.parent.history.replaceState(null, '', u.toString());
+}
+```
+
+Le script passe par `components.html`, seul moyen d'exécuter du JavaScript depuis Streamlit — `st.markdown` neutralise les balises `<script>`. Il s'exécute dans une iframe, d'où `window.parent`.
+
+Un effet de bord a dû être traité. Même à hauteur nulle, le conteneur du composant compte pour un enfant du bloc vertical et en prend l'interligne : le titre de la page descendait de 16 px au premier chargement. Le sortir du flux ne suffisait pas, Streamlit l'enveloppant dans deux blocs eux-mêmes en flux ; la règle de `GLOBAL_CSS` vise donc le conteneur **et** ses enveloppes. Elle vit dans la feuille globale et non dans `auth.py`, car un `st.markdown` y ajouterait à son tour un enfant au flux — première tentative qui portait le décalage à 32 px.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| `history.length` à l'arrivée | 3 | 2 |
+| Effet du premier Retour | aucun (même écran) | sortie du dashboard |
+| Décalage du titre au premier chargement | 0 px (défaut absent) | 0 px |
+
+La navigation entre écrans était, elle, déjà correcte : les liens de la barre latérale et `st.switch_page` empilent une entrée chacun, et le retour parcourt bien `Alertes → Transactions → accueil`. Le jeton de remise ne figure plus dans l'historique du navigateur, ce que le commentaire du code affirmait déjà sans que ce fût le cas.
+
+### 22.9 Reconnexion : revenir à la page quittée
+
+Recharger une page du dashboard ferme la session Streamlit, dont l'état vit dans la connexion WebSocket. L'écran de reconnexion s'affiche alors — comportement attendu. Mais son bouton renvoyait vers `REACT_URL` sans rien d'autre, et React redirigeait systématiquement vers la racine :
+
+```javascript
+window.location.replace(`${STREAMLIT_URL}/?t=${handoff_token}`);
+```
+
+Recharger `/IA_Metrics` ramenait donc sur le tableau de bord, à charge pour l'utilisateur de renaviguer. Sur une session de travail, le réflexe de recharger une page coûtait deux clics à chaque fois.
+
+**Transmission de la page.** `require_auth(page=...)` connaît déjà le nom de la page appelante ; `chemin_page()` en déduit son chemin URL en retirant le préfixe numérique, Streamlit servant `9_IA_Metrics.py` sur `/IA_Metrics`. Ce chemin part vers React en paramètre `retour`, et le bouton annonce la destination : *« Vous serez ramené à IA Metrics »*. L'URL est reconstruite côté serveur plutôt que lue dans le navigateur, qui n'est pas accessible de façon stable depuis Streamlit.
+
+**Filtrage, côté React.** Le paramètre vient de l'URL, donc de l'extérieur. Le recopier tel quel ferait une **redirection ouverte** : une valeur comme `//evil.com` ou `https://evil.com` emmènerait l'utilisateur sur un site tiers **avec son jeton de remise de session dans l'URL**. Seule la forme d'un nom de page Streamlit est acceptée, toute autre valeur retombant sur la racine :
+
+```javascript
+const PAGE_VALIDE = /^\/[A-Za-z0-9_]*$/;
+```
+
+**Vérification.** `tests/test_retour_connexion.py` ajoute 29 tests. Le motif n'y est pas recopié mais **relu depuis `App.jsx`** : une divergence entre la règle testée et la règle appliquée serait invisible, et il s'agit d'une règle de sécurité. Onze valeurs hostiles sont vérifiées (`//evil.com`, `https://evil.com`, `javascript:`, `/../../etc/passwd`, chemin à plusieurs segments, paramètre ou ancre ajoutés), et un test confirme que tous les chemins réellement produits par `ACCES_PAGES` passent le filtre — sans quoi le retour serait silencieusement perdu.
+
+**Texte du bouton.** « Aller a la page de connexion » devient « Se connecter », la ligne « Authentification sur l'ecran de connexion FraudScore » — redondante avec le bouton — étant remplacée par « Reconnectez-vous pour reprendre votre travail ».
+
+Le parcours a été rejoué dans un navigateur : rechargement de `/IA_Metrics`, clic sur le bouton, saisie des identifiants, retour sur `/IA_Metrics`.
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| API démarrée sur les données de démonstration | 183 | 0 |
+
+Reste ouvert : la session elle-même ne survit pas à un rechargement, l'état de Streamlit vivant dans la connexion WebSocket. La porter dans un cookie signé l'y ferait survivre et supprimerait l'écran de reconnexion dans ce cas ; c'est un chantier distinct, noté dans `TODO.md`.
+
+### 22.10 Audit du système de liens
+
+Le paramètre `retour` introduit en 22.9 touchant à la navigation, l'ensemble des liens de l'application a été relu : les sept liens de la barre latérale pour les rôles d'analyse, les trois de l'espace client, ceux de la cloche de notifications, de la file prioritaire et de l'écran de reconnexion. Chacun a été relevé dans le DOM rendu, pour les deux rôles, et sa cible vérifiée.
+
+Les cibles étaient toutes correctes. Deux défauts de **comportement** ont été corrigés.
+
+**Une déconnexion volontaire ramenait à la page quittée.** `logout()` vide la session puis relance la page ; `require_auth` n'y trouve plus de session et affiche l'écran de reconnexion — en reportant la page d'origine, comme pour une session perdue. Se déconnecter depuis *IA Metrics* promettait donc *« Vous serez ramené à IA Metrics »*, et le lien portait `?retour=/IA_Metrics`.
+
+C'est confondre deux situations opposées : une session perdue est subie, et revenir à sa place rend service ; une déconnexion est un départ voulu. Sur un poste partagé, le collègue qui se connecte ensuite atterrissait sur l'écran du précédent. `logout()` pose désormais une marque, hors des clés d'authentification pour survivre au nettoyage de l'état, et la reconnexion repart de l'accueil.
+
+| Situation | Lien proposé | Retour annoncé |
+|---|---|---|
+| Rechargement, session perdue | `…:5173/?retour=/IA_Metrics` | « Vous serez ramené à IA Metrics » |
+| Déconnexion volontaire | `…:5173` | aucun |
+
+**Le lien de la cloche annonçait au client les alertes des autres.** Il affichait « Voir toutes les alertes » pour les deux rôles, alors qu'il mène à *Mes alertes* pour un client — restreint à son seul compte. Le libellé suit maintenant la cible : « Voir toutes **mes** alertes ». La formulation précédente laissait entendre un périmètre que le cloisonnement interdit (section 12), sur l'écran même où la section 20.5 avait déjà corrigé le vocabulaire destiné au client.
+
+La construction de l'URL de connexion a été extraite dans `url_connexion_react()`, fonction sans effet de bord, pour être vérifiable sans lancer le dashboard. `tests/test_retour_connexion.py` compte 34 tests.
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| API démarrée sur les données de démonstration | 188 | 0 |
+
+---
+
+## 23. Quatrième rôle : le responsable de cellule et l'écran de pilotage
+
+### 23.1 Le besoin et ce qui existait déjà
+
+L'énoncé attend quatre interfaces distinctes : administrateur, analyste, client externe et
+**responsable**. Les trois premières existaient (section 12). La quatrième, en revanche,
+n'était pas absente : elle était *dissimulée dans l'administrateur*.
+
+L'écran Supervision comptait six onglets qui mélangeaient deux métiers sans rapport :
+
+| Onglet | Question à laquelle il répondait | Métier |
+|---|---|---|
+| Sécurité | Qui est connecté, qu'est-ce qui est verrouillé ? | Administrateur |
+| Comptes | Qui a un accès, avec quel rôle ? | Administrateur |
+| Audit | Le journal est-il intègre ? | Administrateur |
+| Système | Les artefacts sont-ils en place ? | Administrateur |
+| **Équipe** | **La charge est-elle bien répartie ?** | **Responsable** |
+| **Modèle** | **Le modèle en production tient-il ?** | Analyste / Data |
+
+Un administrateur système n'a aucune raison d'arbitrer la charge des analystes, et un
+responsable de cellule n'a aucune raison de lire le journal d'audit ou de révoquer des
+jetons. Les deux derniers onglets n'étaient là que parce qu'il n'existait aucun écran où
+les mettre. Le rôle était donc déjà présent dans le produit, sous la forme d'une
+fonctionnalité logée au mauvais endroit — l'ajouter relevait moins d'un ajout que d'une
+remise en ordre.
+
+### 23.2 Périmètre de données retenu
+
+Deux lectures du rôle étaient défendables :
+
+1. **Agrégats seulement** — le responsable voit des volumes et des délais, jamais une
+   transaction nominative. Cloisonnement maximal, mais il ne peut alors pas instruire un
+   dossier escaladé par un analyste.
+2. **Même périmètre qu'un analyste, plus le pilotage** — il porte la responsabilité des
+   décisions de la cellule, il doit donc pouvoir ouvrir le dossier contesté dont son
+   analyste lui parle.
+
+La seconde a été retenue : un responsable qui ne peut pas rouvrir un dossier litigieux ne
+peut pas assumer la décision. Concrètement, `ROLES_ANALYSE` dans `src/api/authz.py` passe
+de `("admin", "analyst")` à `("admin", "analyst", "responsable")`, ce qui ouvre d'un coup
+les six écrans d'analyse sans toucher aux dix-sept règles qui en dépendent — bénéfice
+direct de la source unique d'autorisation (section 14.9).
+
+La réciproque n'est pas vraie : l'écran de pilotage est fermé à l'analyste.
+
+```python
+ROLES_PILOTAGE = ("admin", "responsable")
+```
+
+Le pilotage affiche le rendement nominatif de chaque analyste — nombre de dossiers,
+délai, taux de faux positifs. Ouvrir cela à l'analyste reviendrait à publier dans
+l'équipe un classement individuel, ce qui modifierait les pratiques d'instruction avant
+de modifier quoi que ce soit d'autre. C'est un choix de produit, pas une contrainte
+technique.
+
+| Rôle | Écrans | Périmètre de données | Pilotage | Supervision |
+|---|---|---|---|---|
+| `admin` | 9 | Tout | oui | oui |
+| `responsable` | 8 | Tout, comme l'analyste | oui | non |
+| `analyst` | 7 | Toutes les données de fraude | non | non |
+| `client` | 3 | Son seul compte | non | non |
+
+> Cette matrice a été resserrée depuis : l'administrateur a perdu les écrans d'analyse et
+> les données nominatives, et le pilotage est revenu au seul responsable (section 25).
+
+### 23.3 L'écran Pilotage
+
+`dashboard/pages/10_Pilotage.py` répond à trois questions, et à elles seules : la charge
+est-elle tenable, est-elle bien répartie, les dossiers sortent-ils assez vite ?
+
+**Chiffres de tête** — dossiers à traiter, dossiers non assignés, contestations ouvertes,
+délai médian, taux de traitement. Lorsque des dossiers ouverts n'ont pas d'analyste, un
+bandeau rouge les signale : c'est le seul indicateur sur lequel le responsable peut agir
+immédiatement, sans instruire aucun dossier.
+
+**Onglet « Répartition de la charge »** — histogramme empilé par analyste et par statut,
+puis le tableau chiffré. Les quatre statuts sont toujours présents dans le tableau, même
+à zéro : une colonne absente ferait disparaître une série du graphe selon le jeu de
+données du jour, et un lecteur ne verrait pas la différence entre « aucun faux positif »
+et « colonne manquante ».
+
+**Onglet « Délais de traitement »** — médiane, moyenne et neuvième décile, puis la
+distribution. La médiane est affichée en premier : quelques dossiers très anciens
+suffisent à tirer la moyenne et à donner une image fausse du quotidien. L'écart entre les
+deux est en soi une information, d'où leur présence côte à côte.
+
+**Onglet « Dossiers en souffrance »** — les dix dossiers ouverts depuis le plus
+longtemps, les plus anciens d'abord, avec l'indication de ceux qui sont contestés. Un
+dossier contesté *et* toujours ouvert est le cas le plus coûteux : le client attend une
+réponse qu'aucun compteur de l'écran Alertes ne met en évidence.
+
+### 23.4 Trois définitions qui méritaient d'être écrites
+
+Les calculs vivent dans `dashboard/utils/pilotage.py`, hors de Streamlit, pour être
+vérifiables sans lancer le dashboard — même principe que `contestation.py` et
+`notifications.py`. Trois décisions y sont explicites.
+
+**Un dossier sans analyste est une ligne du tableau, pas une valeur manquante.** Un
+`groupby` ordinaire sur `analyst` écarte silencieusement les valeurs nulles. Le dossier
+que personne n'a pris disparaîtrait donc exactement de l'écran destiné à le faire
+remonter. La fonction `_analyste()` les regroupe sous le libellé `(non assigné)`.
+
+**Les dossiers ouverts sont exclus du délai de traitement.** Les compter avec la date du
+jour ferait varier la médiane à chaque consultation de la page, sans qu'aucun dossier
+n'ait bougé. Les clôtures antérieures à l'ouverture et les horodatages illisibles sont
+écartés de la même façon, plutôt que de polluer la distribution.
+
+**Un dénominateur nul vaut 0 %, pas `NaN`.** Un analyste sans dossier clos n'a pas de
+taux de faux positifs. Une division directe afficherait `NaN` dans le tableau. Le calcul
+passe par un unique helper `_taux()` qui s'appuie sur `.where()` — et non sur `.fillna()`,
+déprécié en pandas 3 ; un test vérifie qu'aucun `FutureWarning` n'est émis, pour que la
+régression soit détectée avant la mise à jour de la bibliothèque.
+
+### 23.5 Supervision recentrée sur la sécurité
+
+L'onglet **Équipe** est devenu l'onglet « Répartition de la charge » du pilotage.
+L'onglet **Modèle** a été purement supprimé : il faisait désormais double emploi avec
+l'écran IA Metrics (section 22), qui présente les mêmes métriques en plus détaillé et
+comparées entre entraînements. Le déplacer aurait dupliqué une source de vérité ; un
+renvoi vers les deux écrans a été mis à sa place.
+
+Supervision passe de six onglets à quatre — Sécurité, Comptes, Audit, Système — et son
+sous-titre devient « Sessions, comptes, journal d'audit et santé technique ». L'écran dit
+maintenant une chose et une seule. Les imports devenus inutiles (`plotly`, `CHART_LAYOUT`)
+ont été retirés, ainsi que le chargement de `best_model.json` qui ne servait plus.
+
+### 23.6 Création du compte sur une base déjà en service
+
+`PROFILS_INITIAUX` reçoit le profil `responsable`, mais l'amorçage du registre ne se
+déclenchait que si la table `users` était **vide** : sur l'installation existante, le
+nouveau profil n'aurait jamais été créé, et le compte n'aurait existé que sur une base
+neuve. La condition est devenue « amorcer dès qu'un profil initial manque », l'insertion
+étant déjà idempotente (`INSERT OR IGNORE`) :
+
+```python
+manquants = [p for p in PROFILS_INITIAUX if p["username"] not in presents]
+if manquants and hacher:
+    self._amorcer(hacher, manquants)
+```
+
+Le mot de passe suit le mécanisme existant : lu dans `FRAUDSCORE_PWD_RESPONSABLE`, et
+généré puis écrit dans `.env` à défaut — aucun secret n'entre dans le dépôt.
+
+### 23.7 Vérification
+
+Connexion réelle des trois rôles non-administrateurs contre l'API, périmètre comparé :
+
+| Compte | Alertes visibles | Transactions | `/api/admin/sessions` |
+|---|---|---|---|
+| `responsable` | 296 | 500 | 403 |
+| `analyst` | 296 | 500 | 403 |
+| `client` | 3 | 77 | 403 |
+
+Le responsable obtient bien le périmètre de l'analyste, le client reste cloisonné sur son
+compte, et aucun des deux n'atteint les points d'administration.
+
+Côté dashboard, les tests `AppTest` vérifient que `/Pilotage` s'affiche pour `admin` et
+`responsable`, est refusé à `analyst` et à `client`, et que `responsable` accède à l'écran
+Alertes. `tests/test_pilotage.py` ajoute 27 tests sur les définitions elles-mêmes :
+regroupement, tri, statuts toujours présents, dénominateur nul, exclusion des dossiers
+ouverts, clôture antérieure à l'ouverture, horodatage illisible, plafonnement, tableau
+vide.
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| Trois services démarrés sur les données de démonstration | 221 | 0 |
+
+### 23.8 Ce que l'ajout n'a pas résolu
+
+Le responsable **consulte** mais n'**agit** pas : il voit les dossiers non assignés sans
+pouvoir les attribuer depuis l'écran. L'affectation reste manuelle sur l'écran Alertes.
+Une action « assigner » depuis le pilotage serait la suite logique, mais elle suppose un
+point d'API d'affectation en masse qui n'existe pas.
+
+---
+
+## 24. Scission des écrans : un écran, un métier
+
+### 24.1 Le doublon resté en place
+
+La section 23 a retiré de Supervision l'onglet *Modèle*, devenu redondant avec l'écran IA
+Metrics. Le même raisonnement n'avait pas été appliqué à l'écran Explicabilité, qui
+comptait quatre onglets :
+
+| Onglet | Portée | Doublon avec IA Metrics |
+|---|---|---|
+| Importance des variables | le modèle, vu par variable | non |
+| Analyse par transaction | **un dossier** | non |
+| Validation croisée | le modèle | onglet *Validation croisée* |
+| Benchmark des modèles | les algorithmes | onglet *Comparaison* |
+
+Deux fichiers étaient donc lus par deux pages à la fois : `cv_results.json` et
+`model_comparison.csv`. Le problème n'est pas seulement la duplication de code. Les deux
+artefacts datent du 10 décembre, c'est-à-dire **d'avant la correction de la fuite de
+données** (section 15) : toutes leurs métriques valent 1,000. L'écran IA Metrics les
+marque comme tels, avec un drapeau `fuite` et un onglet « Avant / après correction » qui
+explique l'écart. L'écran Explicabilité, lui, affichait les mêmes chiffres **sans cet
+avertissement** — un benchmark où quatre algorithmes obtiennent un F1 de 1,000, présenté
+comme un résultat.
+
+Supprimer ces deux onglets ne déplace donc pas une fonctionnalité : cela retire une
+présentation trompeuse et conserve la seule qui soit annotée.
+
+### 24.2 Le critère de découpage
+
+Un écran répond à une question, pour un rôle. Appliqué aux deux écrans concernés :
+
+- **Explicabilité → « Pourquoi *cette transaction* a-t-elle été signalée ? »** C'est
+  l'outil de l'analyste devant un dossier. Deux onglets : l'importance globale des
+  variables, qui donne la grille de lecture, et l'analyse d'une transaction, qui
+  l'applique.
+- **IA Metrics → « Le *modèle* tient-il ? »** Niveau modèle, comparaison entre
+  entraînements, distinction avant/après fuite.
+
+L'écran passe de 319 à 165 lignes. Les constantes devenues inutiles
+(`METRIC_LABELS`, `MODEL_COLORS`, `MODEL_LABELS`, et les deux chemins d'artefacts) ont
+été retirées, ainsi que le sous-titre qui annonçait encore « validation croisée
+temporelle et benchmark comparatif ».
+
+### 24.3 Un artefact, un seul lecteur
+
+Le découpage ne tient que s'il ne se défait pas. L'onglet *Système* de Supervision
+citait `model_comparison.csv` en clair pour en constater la présence ; ce chemin vient
+désormais de `ml_metrics.FICHIER_BENCHMARK`, seul module à connaître les artefacts de banc
+d'essai. Un test verrouille l'invariant :
+
+```python
+@pytest.mark.parametrize("artefact", ["cv_results.json", "model_comparison.csv"])
+def test_un_artefact_de_modele_n_est_lu_que_par_un_module(artefact):
+    attendu = ["dashboard/utils/ml_metrics.py", "src/train_pipeline.py"]
+```
+
+`train_pipeline.py` les écrit : c'est leur producteur, pas un lecteur. Tout autre fichier
+qui les citerait fait échouer le test — c'est-à-dire qu'un écran ne peut plus
+réintroduire une lecture directe, donc une présentation sans l'avertissement de fuite.
+
+### 24.4 État des écrans après scission
+
+| Écran | Onglets | Question à laquelle il répond | Rôles |
+|---|---|---|---|
+| Accueil | — | Où en est la détection ? | tous (contenu adapté) |
+| Transactions | — | Que s'est-il passé ? | analyse |
+| Alertes | — | Quels dossiers instruire ? | analyse |
+| Graphe | 3 | Qui est relié à qui ? | analyse |
+| Assistant | — | Retrouver une transaction | analyse |
+| **Explicabilité** | **2** | Pourquoi *ce dossier* ? | analyse |
+| IA Metrics | 4 | Le *modèle* tient-il ? | analyse |
+| Pilotage | 3 | La cellule tient-elle la charge ? | admin, responsable |
+| Supervision | 4 | La plateforme est-elle saine ? | admin |
+| Mes opérations / Mes alertes | — | Mon compte | client |
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| Trois services démarrés sur les données de démonstration | 223 | 0 |
+
+### 24.5 Ce qui reste à découper
+
+Deux scissions ont été identifiées et non faites :
+
+- **L'accueil sert quatre rôles dans un seul fichier de 420 lignes**, avec deux
+  branchements sur le rôle. Le client est déjà délégué à `utils/client_space.py` ; le
+  motif gagnerait à être complété pour les trois autres, `app.py` ne gardant que
+  l'aiguillage. En l'état, l'administrateur et le responsable voient l'accueil de
+  l'analyste privé de son plan de charge, soit un écran conçu pour quelqu'un d'autre.
+- **L'onglet *Audit* de Supervision** est une pièce de conformité logée dans l'écran de
+  celui qu'elle surveille. En faire une page le rendrait consultable par le responsable
+  sans lui ouvrir la révocation de jetons.
+
+---
+
+## 25. Chaque acteur dans son rôle : restrictions par rôle
+
+### 25.1 Le constat
+
+Après l'ajout du responsable (section 23), la matrice des droits présentait deux défauts
+que la seule lecture des écrans ne révélait pas.
+
+**L'administrateur cumulait les quatre métiers.** Il accédait aux neuf écrans, donc à
+toutes les transactions nominatives, **et** pouvait purger le journal d'audit. Un
+administrateur en mesure d'effacer la trace de ce qu'il a consulté est exactement ce que
+la séparation des pouvoirs interdit en banque. Ce n'était pas un rôle : c'était l'absence
+de rôle.
+
+**Le responsable n'était qu'un analyste avec un écran de plus.** En écriture, les deux
+rôles étaient strictement identiques : mêmes champs modifiables, mêmes dossiers. Aucune
+activité ne lui appartenait en propre, alors que son écran de pilotage lui montrait
+précisément ce qu'il n'avait pas le pouvoir de corriger.
+
+La cause commune : `ACCES_PAGES` dit qui **voit** un écran, et rien ne disait qui **agit**.
+
+### 25.2 Deux couches d'autorisation
+
+`src/api/authz.py` porte désormais deux tables. La première existait déjà et dit qui voit
+quoi. La seconde est nouvelle et dit qui fait quoi :
+
+```python
+ACCES_ACTIONS: dict[str, tuple[str, ...]] = {
+    "commenter":          ROLES_ANALYSE,     # instruire un dossier
+    "qualifier":          ROLES_ANALYSE,     # confirmé / faux positif
+    "sattribuer":         ROLES_ANALYSE,     # prendre un dossier à son nom
+    "reaffecter":         ROLES_PILOTAGE,    # le donner à quelqu'un d'autre
+    "clore_contestation": ROLES_PILOTAGE,    # arbitrer une contestation
+    "contester":          ROLE_CLIENT,
+    "exploiter":          ROLE_ADMIN,        # sessions, comptes, purge
+}
+```
+
+Et `ROLES_ANALYSE` perd l'administrateur, `ROLES_PILOTAGE` aussi :
+
+```python
+ROLES_ANALYSE = ("analyst", "responsable")
+ROLES_PILOTAGE = ("responsable",)
+```
+
+### 25.3 Où passe la frontière pour l'administrateur
+
+Le retirer purement des données aurait cassé son propre écran : Supervision affichait sa
+volumétrie en comptant des lignes. La frontière retenue n'est donc pas « tout ou rien »,
+mais **entre le dispositif et les données** :
+
+| Ressource | Nature | Administrateur |
+|---|---|---|
+| `/alerts`, `/transactions` | lignes nominatives | **403** |
+| `/stats` | agrégats | 200 |
+| `/model/info` | description du modèle (variables, seuil) | 200 |
+| `/api/admin/*` | exploitation | 200 |
+
+Il garde ce qui décrit le système et perd ce qui décrit les clients. `/model/info` était
+fermé par `_deny_client()`, qui s'appuyait sur `peut_voir_donnees_globales()` : la
+fonction a été ramenée à ce que son nom annonce — elle ne refuse que le client, car un
+seuil de décision n'est pas une donnée personnelle.
+
+Le refus est journalisé (`acces_refuse_donnees`). Une tentative répétée est en soi un
+signal : c'est la contrepartie de la confiance retirée.
+
+**Conséquences côté dashboard.** Supervision lit maintenant `/stats` au lieu de compter
+des lignes, et `get_transactions()` / `get_alerts()` s'arrêtent avant l'appel HTTP pour un
+rôle sans périmètre d'instruction, plutôt que de provoquer un 403 à chaque rendu.
+
+### 25.4 Un accueil par rôle
+
+L'administrateur voyait l'accueil de l'analyste — volumétrie des fraudes, répartition des
+scores, derniers dossiers — c'est-à-dire un écran conçu pour quelqu'un d'autre, désormais
+vide de données. `dashboard/utils/accueil_admin.py` rend à la place l'**état de la
+plateforme** : sessions actives, verrouillages, jetons révoqués, comptes, présence des
+artefacts, et la volumétrie agrégée. `app.py` ne garde que l'aiguillage, sur le modèle du
+client déjà délégué à `client_space.py`.
+
+Menus obtenus, vérifiés par `AppTest` :
+
+| Rôle | Sections de la barre latérale | Titre de l'accueil |
+|---|---|---|
+| `admin` | Exploitation | Etat de la plateforme |
+| `responsable` | Analyse · Investigation · Pilotage | Vue d'ensemble |
+| `analyst` | Analyse · Investigation | Vue d'ensemble |
+| `client` | Mon espace | Mon compte |
+
+### 25.5 Deux activités propres au responsable
+
+**Réaffecter.** Prendre un dossier à son nom est à la portée de tout analyste ; le donner
+à quelqu'un d'autre est l'acte même de répartir la charge. `PATCH /alerts/{id}` compare
+donc la valeur demandée au `analyst_name` de l'appelant : égale, c'est une
+auto-attribution ; différente, il faut le droit `reaffecter`.
+
+**Clore une contestation.** L'analyste qui a instruit un dossier ne doit pas arbitrer la
+contestation de sa propre décision. Lorsque `client_response == "contestee"` et que le
+statut demandé est final, la clôture exige le droit `clore_contestation`. Commenter reste
+permis : seule la décision est réservée, pour que l'analyste puisse transmettre son avis.
+
+### 25.6 Vérification sur l'API en service
+
+Lecture :
+
+| Compte | `/alerts` | `/transactions` | `/stats` | `/api/admin/sessions` |
+|---|---|---|---|---|
+| `mohamed` (admin) | **403** | **403** | 5 000 | 200 |
+| `responsable` | 296 | 5 000 | 5 000 | 403 |
+| `analyst` | 296 | 5 000 | 5 000 | 403 |
+| `client` | 3 | 77 | 77 | 403 |
+
+Écriture, sur un dossier contesté et ouvert :
+
+| Compte | Action | Code |
+|---|---|---|
+| `analyst` | commenter | 200 |
+| `analyst` | s'attribuer à son nom | 200 |
+| `analyst` | réaffecter à un collègue | **403** |
+| `analyst` | clore un dossier contesté | **403** |
+| `responsable` | réaffecter à un collègue | 200 |
+| `responsable` | clore un dossier contesté | 200 |
+| `mohamed` (admin) | modifier un dossier | **403** |
+| `client` | changer le statut | **403** |
+
+### 25.7 Statuts de dossier : une définition, pas trois
+
+`("EN_ATTENTE", "EN_COURS")` et `("CONFIRME", "FAUX_POSITIF")` étaient écrits dans
+`contestation.py`, dans `pilotage.py`, et sur le point de l'être dans l'API. Ils
+rejoignent `authz.py` sous les noms `STATUTS_OUVERTS` et `STATUTS_CLOS` : clore un dossier
+est une action soumise à autorisation, les statuts ont donc leur place auprès des règles
+qui s'en servent.
+
+### 25.8 Un test qui abîmait les données de démonstration
+
+Deux tests de `test_api_rbac.py` plaçaient `client_response` à `reconnue` sans jamais
+rétablir la valeur de départ. Chaque exécution de la suite effaçait donc la contestation
+de démonstration — le cas le plus parlant du produit. Avec les tests de la section 25.5,
+le défaut cessait d'être cosmétique : le test de la clôture réservée ne trouvait plus de
+dossier contesté et **se contentait de sauter**, c'est-à-dire qu'une vérification
+disparaissait en silence.
+
+Les deux tests rétablissent désormais l'état de départ dans un bloc `finally`. La suite a
+été exécutée deux fois de suite : l'alerte `ALT-1003` revient identique, et plus aucun
+test n'est sauté.
+
+| Environnement | Réussis | Ignorés | Échecs |
+|---|---|---|---|
+| Trois services démarrés sur les données de démonstration | 243 | 0 | 0 |
+
+### 25.9 Ce qui reste ouvert
+
+Le responsable détient le droit de réaffecter, mais **aucun écran ne l'expose** : il faut
+passer par le champ analyste de l'écran Alertes. Un bouton « assigner » depuis l'écran
+Pilotage, là où les dossiers non assignés sont justement signalés, reste la suite logique.

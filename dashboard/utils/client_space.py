@@ -26,6 +26,26 @@ _ETATS = {
 
 
 
+# Messages de cloture adaptes a la reponse du client (contestation ou reconnaissance).
+_CLOTURE_CLIENT = {
+    ("CONFIRME", "contestee"): (
+        "Votre contestation a ete validee : cette operation est reconnue frauduleuse "
+        "et votre dossier est pris en charge par nos equipes."
+    ),
+    ("FAUX_POSITIF", "contestee"): (
+        "Contestation examinee : nos equipes confirment que cette operation est legitime. "
+        "Le dossier est classe sans suite."
+    ),
+    ("CONFIRME", "reconnue"): (
+        "Malgre votre confirmation, l'analyse interne a classe cette operation comme frauduleuse. "
+        "Votre conseiller vous contactera."
+    ),
+    ("FAUX_POSITIF", "reconnue"): (
+        "Votre confirmation a ete prise en compte : l'alerte est levee et l'operation est validee."
+    ),
+}
+
+
 def euros(montant) -> str:
     """Montant en francais : 7 335 355,50 EUR."""
     return f"{montant:,.2f}".replace(",", " ").replace(".", ",") + " EUR"
@@ -198,6 +218,7 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
         libelle, couleur, explication = _ETATS.get(
             r.status, (r.status, "#9a938b", "Etat inconnu."))
         reponse = texte(getattr(r, "client_response", "")).strip()
+        explication = _CLOTURE_CLIENT.get((r.status, reponse), explication)
         op = ops.get(r.tx_id)
         detail = ""
         if op:

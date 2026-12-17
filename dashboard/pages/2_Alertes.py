@@ -29,6 +29,83 @@ st.markdown('<div class="page-title">Alertes · Que faut-il traiter ?</div>', un
 st.markdown('<div class="page-sub">Traitement et investigation des alertes de fraude par niveau et statut</div>',
             unsafe_allow_html=True)
 
+RISK_FR = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
+RISK_C = {"Élevé": "#c53030", "Modéré": "#c9a84c", "Faible": "#48bb78"}
+STATUS_FR = {"EN_ATTENTE": "En attente", "EN_COURS": "En cours",
+             "CONFIRME": "Confirmée", "FAUX_POSITIF": "Faux positif"}
+STATUS_C = {"En attente": "#9a938b", "En cours": "#c9a84c", "Confirmée": "#c53030", "Faux positif": "#48bb78"}
+LEGEND = dict(orientation="h", x=0.5, xanchor="center", y=-0.2, yanchor="top", title="", traceorder="normal")
+
+
+def _reponse_client(valeur) -> str:
+    """Reponse du client, mise en evidence lorsqu'il conteste l'operation."""
+    valeur = (valeur or "") if isinstance(valeur, str) else ""
+    if valeur == "contestee":
+        return '<span style="color:#c53030;font-weight:700">Contestée par le client</span>'
+    if valeur == "reconnue":
+        return '<span style="color:#48bb78;font-weight:700">Reconnue par le client</span>'
+    return '<span style="color:#9a938b">Aucune réponse</span>'
+
+
+def _afficher_detail_alerte(row, key_prefix: str = "row", closable: bool = False) -> None:
+    """Panneau de traitement et de detail d'une alerte selectionnee."""
+    aid = row["alert_id"]
+    c = RISK_COLOR[row["risk_level"]]
+    h1, h2 = st.columns([6, 1])
+    with h1:
+        st.markdown(
+            f'<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">'
+            f'<div style="font-size:17px;font-weight:700;color:#1a1a1a">{aid} · {row["tx_id"]}</div>'
+            f'<span class="badge badge-{row["risk_level"].lower()}">{RISK_FR[row["risk_level"]]}</span>'
+            f'</div>', unsafe_allow_html=True)
+    if closable:
+        with h2:
+            if st.button("Fermer", key=f"{key_prefix}_close_{aid}", use_container_width=True):
+                st.session_state.pop("notif_alert_id", None)
+                st.rerun()
+
+    left, right = st.columns([3, 2])
+    with left:
+        sc, sa = st.columns(2)
+        new_status = sc.selectbox(
+            "Statut", ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"],
+            index=["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"].index(row["status"]),
+            key=f"{key_prefix}_st_{aid}", format_func=STATUS_FR.get,
+        )
+        new_analyst = sa.text_input("Analyste", value=texte(row["analyst"]), key=f"{key_prefix}_an_{aid}")
+        new_comment = st.text_area("Commentaire", value=texte(row["comment"]), height=90, key=f"{key_prefix}_co_{aid}")
+        if st.button("Enregistrer", type="primary", key=f"{key_prefix}_sv_{aid}"):
+            updates = {"status": new_status, "analyst": new_analyst, "comment": new_comment}
+            if update_alert(aid, updates):
+                st.session_state.pop("notif_alert_id", None)
+                st.session_state["alerte_msg"] = f"Alerte {aid} mise à jour."
+                st.rerun()
+            else:
+                st.error("La mise à jour a été refusée par l'API : rien n'a été enregistré.",
+                         icon=":material/error:")
+
+    with right:
+        st.markdown(
+            f'<div class="w-card">'
+            f'<div class="kpi-label" style="color:#9a938b">Détail de l\'alerte</div>'
+            f'<div style="font-size:13px;line-height:2;color:#6b6560;margin-top:6px">'
+            f'<b style="color:#2d2a26">Transaction</b> : {row["tx_id"]}<br>'
+            f'<b style="color:#2d2a26">Type</b> : {row["type"]}<br>'
+            f'<b style="color:#2d2a26">Montant</b> : {row["amount"]:,.0f} €<br>'
+            f'<b style="color:#2d2a26">Score ML</b> : <span style="color:{c};font-weight:700">{row["ml_score"]:.3f}</span><br>'
+            f'<b style="color:#2d2a26">Émetteur</b> : <code style="font-size:11px">{row["nameOrig"]}</code><br>'
+            f'<b style="color:#2d2a26">Dest.</b> : <code style="font-size:11px">{row["nameDest"]}</code><br>'
+            f'<b style="color:#2d2a26">Réponse du client</b> : '
+            f'{_reponse_client(row.get("client_response", ""))}'
+            f'</div></div>', unsafe_allow_html=True)
+
+notif_aid = st.session_state.get("notif_alert_id")
+if notif_aid and not al.empty:
+    cible = al[al["alert_id"] == notif_aid]
+    if not cible.empty:
+        _afficher_detail_alerte(cible.iloc[0], key_prefix="notif", closable=True)
+        st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
+
 kc = st.columns(5)
 for col, (cls, label, value) in zip(kc, [
     ("kpi-blue",  "Total alertes",  f"{len(al)}"),
@@ -46,22 +123,6 @@ for col, (cls, label, value) in zip(kc, [
 
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
-RISK_FR = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
-RISK_C = {"Élevé": "#c53030", "Modéré": "#c9a84c", "Faible": "#48bb78"}
-STATUS_FR = {"EN_ATTENTE": "En attente", "EN_COURS": "En cours",
-             "CONFIRME": "Confirmée", "FAUX_POSITIF": "Faux positif"}
-STATUS_C = {"En attente": "#9a938b", "En cours": "#c9a84c", "Confirmée": "#c53030", "Faux positif": "#48bb78"}
-LEGEND = dict(orientation="h", x=0.5, xanchor="center", y=-0.2, yanchor="top", title="", traceorder="normal")
-
-
-def _reponse_client(valeur) -> str:
-    """Reponse du client, mise en evidence lorsqu'il conteste l'operation."""
-    valeur = (valeur or "") if isinstance(valeur, str) else ""
-    if valeur == "contestee":
-        return '<span style="color:#c53030;font-weight:700">conteste l\'opération</span>'
-    if valeur == "reconnue":
-        return '<span style="color:#276749;font-weight:700">reconnaît l\'opération</span>'
-    return "aucune"
 AXIS = dict(linecolor="#e5dfd4", gridcolor="#f2ede5", tickfont=dict(size=10.5, color="#9a938b"),
             title_font=dict(size=11.5, color="#6b6560"))
 
@@ -200,48 +261,5 @@ event = st.dataframe(
 
 sel = event.selection.rows if event.selection else []
 if sel and sel[0] < len(view):
-    aid  = view.iloc[sel[0]]["alert_id"]
-    row  = view.iloc[sel[0]]
-    c    = RISK_COLOR[row["risk_level"]]
-
     st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
-    st.markdown(
-        f'<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">'
-        f'<div style="font-size:17px;font-weight:700;color:#1a1a1a">{row["alert_id"]}</div>'
-        f'<span class="badge badge-{row["risk_level"].lower()}">{RISK_FR[row["risk_level"]]}</span>'
-        f'</div>', unsafe_allow_html=True)
-
-    left, right = st.columns([3, 2])
-    with left:
-        sc, sa = st.columns(2)
-        new_status  = sc.selectbox("Statut", ["EN_ATTENTE","EN_COURS","CONFIRME","FAUX_POSITIF"],
-                                    index=["EN_ATTENTE","EN_COURS","CONFIRME","FAUX_POSITIF"].index(row["status"]),
-                                    key=f"st_{aid}", format_func=STATUS_FR.get)
-        new_analyst = sa.text_input("Analyste", value=texte(row["analyst"]), key=f"an_{aid}")
-        new_comment = st.text_area("Commentaire", value=texte(row["comment"]), height=90, key=f"co_{aid}")
-        if st.button("Enregistrer", type="primary", key=f"sv_{aid}"):
-            updates = {"status": new_status, "analyst": new_analyst, "comment": new_comment}
-            # L'API seule decide : on n'annonce un succes que si elle a accepte
-            # l'ecriture. Auparavant la copie locale etait modifiee quoi qu'il
-            # arrive, et un refus passait pour une mise a jour reussie.
-            if update_alert(aid, updates):
-                st.session_state["alerte_msg"] = f"Alerte {aid} mise à jour."
-                st.rerun()
-            else:
-                st.error("La mise à jour a été refusée par l'API : rien n'a été enregistré.",
-                         icon=":material/error:")
-
-    with right:
-        st.markdown(
-            f'<div class="w-card">'
-            f'<div class="kpi-label" style="color:#9a938b">Détail de l\'alerte</div>'
-            f'<div style="font-size:13px;line-height:2;color:#6b6560;margin-top:6px">'
-            f'<b style="color:#2d2a26">Transaction</b> : {row["tx_id"]}<br>'
-            f'<b style="color:#2d2a26">Type</b> : {row["type"]}<br>'
-            f'<b style="color:#2d2a26">Montant</b> : {row["amount"]:,.0f} €<br>'
-            f'<b style="color:#2d2a26">Score ML</b> : <span style="color:{c};font-weight:700">{row["ml_score"]:.3f}</span><br>'
-            f'<b style="color:#2d2a26">Émetteur</b> : <code style="font-size:11px">{row["nameOrig"]}</code><br>'
-            f'<b style="color:#2d2a26">Dest.</b> : <code style="font-size:11px">{row["nameDest"]}</code><br>'
-            f'<b style="color:#2d2a26">Réponse du client</b> : '
-            f'{_reponse_client(row.get("client_response", ""))}'
-            f'</div></div>', unsafe_allow_html=True)
+    _afficher_detail_alerte(view.iloc[sel[0]], key_prefix="row")
