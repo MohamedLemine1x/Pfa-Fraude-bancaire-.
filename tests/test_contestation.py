@@ -147,3 +147,14 @@ def test_nan_stocke_comme_null(base):
     db, ajouter = base
     ajouter("N1", "C9", 0.9, "EN_ATTENTE", float("nan"))
     assert db.get_alert("N1")["analyst"] is None
+
+
+def test_formulaire_n_envoie_que_les_champs_modifies():
+    """Renvoyer l'analyste affiche faisait passer un commentaire pour une
+    reaffectation : l'API refusait l'enregistrement entier."""
+    from utils.data_provider import champs_modifies
+
+    ligne = pd.Series({"status": "EN_COURS", "analyst": "S.Ould", "comment": None})
+    saisie = {"status": "EN_COURS", "analyst": "S.Ould ", "comment": "Appel du client"}
+    assert champs_modifies(ligne, saisie) == {"comment": "Appel du client"}
+    assert champs_modifies(ligne, {"status": "EN_COURS", "analyst": "S.Ould", "comment": ""}) == {}

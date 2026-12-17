@@ -55,7 +55,7 @@ from src.api.security import (
     check_rate_limit,
     clear_auth_cookies,
     clear_login_attempts,
-    _get_client_ip,
+    revoquer_rafraichissements,
     MAX_LOGIN_ATTEMPTS,
     audit,
     purge_security_stores,
@@ -68,7 +68,6 @@ from src.api.security import (
     create_refresh_token,
     create_session,
     decode_refresh_token,
-    destroy_session,
     revoke_access_token,
     create_handoff_token,
     consume_handoff_token,
@@ -79,7 +78,6 @@ from src.api.security import (
     get_lockout_remaining,
     get_rate_limit_headers,
     is_login_locked,
-    is_token_revoked,
     record_failed_login,
     request_fingerprint,
     require_role,
@@ -444,8 +442,10 @@ async def refresh_tokens(body: RefreshRequest, response: Response):
     if old_jti:
         revoke_token(old_jti)
 
-    user = _USERS.get(user_id)
-    role = user["role"] if user else "analyst"
+    # decode_refresh_token a verifie que le compte existe et reste actif. Le
+    # role vient du registre : l'ancien repli sur "analyst" delivrait un jeton
+    # d'analyste pour un compte supprime.
+    role = _USERS[user_id]["role"]
 
     access_token = create_access_token(user_id, role)
     refresh_token = create_refresh_token(user_id)
@@ -473,6 +473,9 @@ async def logout(
     # en-tete Bearer, celui-ci resterait valable jusqu'a son expiration.
     if credentials:
         revoke_access_token(credentials.credentials)
+    # Le jeton de rafraichissement n'est pas presente a la deconnexion : sans
+    # revocation par compte, il restait utilisable 24 h apres le logout.
+    revoquer_rafraichissements(user.user_id)
     destroy_sessions_of(user.user_id)
     clear_auth_cookies(response)
     audit("deconnexion", acteur=user.user_id)
@@ -516,6 +519,8 @@ async def handoff_consume(body: dict):
     if not user_id:
         raise HTTPException(status_code=401, detail="Handoff token invalid or expired")
     entry = _USERS.get(user_id, {})
+    if not entry.get("active"):
+        raise HTTPException(status_code=401, detail="Account unknown or disabled")
     role = entry.get("role", "analyst")
     return {
         "username": user_id,
@@ -706,16 +711,28 @@ def _verifier_actions_dossier(user: UserInfo, profil: dict,
 
     if "analyst" in updates:
         vise = (updates["analyst"] or "").strip()
+        actuel = (existing.get("analyst") or "").strip()
         soi = (profil.get("analyst_name") or "").strip()
-        # Se desassigner ou prendre un dossier a son nom reste permis a tous.
-        if vise and vise != soi and not peut("reaffecter", user.role):
-            raise HTTPException(
-                status_code=403,
-                detail=(f"Role '{user.role}' ne peut s'attribuer un dossier que "
-                        "pour lui-meme. La reaffectation revient au responsable."),
-            )
+        # Le formulaire renvoie l'analyste affiche meme s'il n'a pas change :
+        # le comparer a l'appelant refusait tout commentaire sur le dossier
+        # d'un collegue. Seul un changement d'affectation est controle.
+        if vise != actuel and not peut("reaffecter", user.role):
+            # Sans le droit de reaffecter, deux mouvements seulement : prendre
+            # a son nom un dossier libre, ou rendre un dossier que l'on porte.
+            # Auparavant, un analyste pouvait prendre le dossier d'un collegue,
+            # directement ou en le liberant d'abord.
+            prend_un_libre = not actuel and vise == soi
+            rend_le_sien = actuel == soi and not vise
+            if not (prend_un_libre or rend_le_sien):
+                raise HTTPException(
+                    status_code=403,
+                    detail=("Un analyste ne peut que prendre un dossier libre a son nom "
+                            "ou rendre le sien. La reaffectation revient au responsable."),
+                )
 
-    if updates.get("status") in STATUTS_CLOS and not peut("clore_contestation", user.role):
+    nouveau = updates.get("status")
+    if (nouveau in STATUTS_CLOS and nouveau != existing.get("status")
+            and not peut("clore_contestation", user.role)):
         if str(existing.get("client_response") or "").strip() == "contestee":
             raise HTTPException(
                 status_code=403,
@@ -751,12 +768,21 @@ async def update_alert(
         if interdits:
             raise HTTPException(
                 status_code=403,
-                detail=f"Role 'client' may only set client_response (got {sorted(interdits)})",
+                detail=("Le client ne peut modifier que sa reponse "
+                        f"(champs refuses : {', '.join(sorted(interdits))})."),
+            )
+        # Le dossier clos est tranche : la reponse ne peut plus en changer
+        # l'issue. L'espace client masquait deja les boutons, l'API ne
+        # l'interdisait pas.
+        if existing.get("status") in STATUTS_CLOS:
+            raise HTTPException(
+                status_code=409,
+                detail="Ce dossier est clos : la reponse du client ne peut plus etre modifiee.",
             )
     elif "client_response" in updates:
         raise HTTPException(
             status_code=403,
-            detail="client_response is set by the client, not by an analyst.",
+            detail="La reponse du client ne peut etre modifiee que par le client.",
         )
     else:
         _verifier_actions_dossier(user, profil, existing, updates)

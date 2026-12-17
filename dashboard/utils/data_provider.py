@@ -16,7 +16,6 @@ from pathlib import Path
 _BASE = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(_BASE))
 
-import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
@@ -168,10 +167,43 @@ def get_alerts() -> pd.DataFrame:
     return _avec_renouvellement(_alertes_api)
 
 
+def champs_modifies(ligne, saisie: dict) -> dict:
+    """Champs d'un formulaire dont la valeur differe de celle de l'alerte.
+
+    Le formulaire de la page Alertes renvoyait tous ses champs, y compris
+    l'analyste affiche : l'API y voyait une reaffectation et refusait tout
+    l'enregistrement, si bien qu'un analyste ne pouvait pas commenter le
+    dossier d'un collegue.
+    """
+    return {k: v for k, v in saisie.items()
+            if texte(v).strip() != texte(ligne.get(k)).strip()}
+
+
+def _motif_refus(r: requests.Response) -> str:
+    """Motif lisible d'un refus de l'API, erreurs de validation comprises."""
+    try:
+        detail = r.json().get("detail", "")
+    except ValueError:
+        detail = ""
+    if isinstance(detail, list):  # erreurs de validation (422)
+        detail = "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d)
+                           for d in detail)
+    return str(detail or f"code {r.status_code}")
+
+
 def update_alert(alert_id: str, updates: dict) -> bool:
     """Mise a jour via l'API : elle seule decide si l'appelant en a le droit."""
+    return modifier_alerte(alert_id, updates)[0]
+
+
+def modifier_alerte(alert_id: str, updates: dict) -> tuple[bool, str]:
+    """Comme update_alert, avec le motif du refus a afficher a l'utilisateur.
+
+    La page Alertes n'affichait que "refusee par l'API" : l'analyste ne savait
+    pas si le dossier etait conteste, reserve au responsable ou mal saisi.
+    """
     if not _contexte()[2]:
-        return False
+        return False, "session sans jeton d'acces, reconnectez-vous"
 
     def _patch(role: str, compte: str, jeton: str) -> requests.Response:
         r = _ecriture_csrf().patch(f"{API_URL}/alerts/{alert_id}", json=updates,
@@ -184,12 +216,13 @@ def update_alert(alert_id: str, updates: dict) -> bool:
         r = _avec_renouvellement(_patch)
     except requests.RequestException as e:
         log.warning("API injoignable pour %s : %s", alert_id, e)
-        return False
+        return False, "API injoignable"
     if r.status_code == 200:
         _alertes_api.clear()
-        return True
-    log.warning("Mise a jour refusee (%s) pour %s", r.status_code, alert_id)
-    return False
+        return True, ""
+    motif = _motif_refus(r)
+    log.warning("Mise a jour refusee (%s) pour %s : %s", r.status_code, alert_id, motif)
+    return False, motif
 
 
 @st.cache_data(ttl=30, show_spinner=False)

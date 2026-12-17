@@ -1,6 +1,5 @@
 """Primitives de securite : hachage, jetons, sessions, verrouillage, sanitisation."""
 
-import time
 
 import pytest
 
@@ -43,7 +42,8 @@ def test_jeton_revoque_rejete():
 
 def test_refresh_revoque_rejete():
     """Sans ce controle, la rotation du refresh token est purement declarative."""
-    token = sec.create_refresh_token("admin")
+    # Un compte du registre : celui d'un compte inconnu est refuse d'emblee.
+    token = sec.create_refresh_token("analyst")
     sec.revoke_token(sec.decode_refresh_token(token)["jti"])
     with pytest.raises(Exception):
         sec.decode_refresh_token(token)
@@ -111,3 +111,84 @@ def test_huit_entetes_de_securite():
     attendus = {"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
                 "Permissions-Policy", "Content-Security-Policy"}
     assert attendus <= set(sec.SECURITY_HEADERS)
+
+
+# ── Fin de session : deconnexion, desactivation, role ────────
+@pytest.fixture
+def compte_temporaire():
+    """Compte jetable : les revocations testees ici ne touchent aucun compte reel."""
+    import secrets
+
+    nom = f"test_tmp_{secrets.token_hex(4)}"
+    sec._users.create(nom, "empreinte-factice", "analyst", analyst_name="T.Test")
+    yield nom
+    sec._users.delete(nom)
+
+
+def _appelant(jeton):
+    """get_current_user, tel que FastAPI l'appelle pour un jeton Bearer."""
+    import asyncio
+
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=jeton)
+    return asyncio.run(sec.get_current_user(request=None, credentials=cred))
+
+
+def _refuse(appel):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as e:
+        appel()
+    return e.value.status_code
+
+
+def test_refresh_refuse_apres_deconnexion_du_compte(compte_temporaire):
+    """Le jeton de rafraichissement survivait a la deconnexion : il permettait
+    d'obtenir de nouveaux acces pendant 24 h."""
+    acces = sec.create_access_token(compte_temporaire, "analyst")
+    refresh = sec.create_refresh_token(compte_temporaire)
+    sec.decode_refresh_token(refresh)
+
+    sec.revoquer_rafraichissements(compte_temporaire)
+
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+    # Un jeton emis juste apres, dans la meme seconde, reste valable.
+    sec.decode_refresh_token(sec.create_refresh_token(compte_temporaire))
+    # Les jetons d'acces d'autres sessions expirent d'eux-memes (15 min).
+    assert _appelant(acces).user_id == compte_temporaire
+
+
+def test_compte_desactive_perd_l_acces(compte_temporaire):
+    """Un compte desactive gardait son acces tant que son jeton n'avait pas expire."""
+    acces = sec.create_access_token(compte_temporaire, "analyst")
+    refresh = sec.create_refresh_token(compte_temporaire)
+    assert _appelant(acces).user_id == compte_temporaire
+
+    sec.set_user_active(compte_temporaire, False)
+    assert _refuse(lambda: _appelant(acces)) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+
+    # Reactive, il doit se reconnecter : ses anciens jetons ne revivent pas.
+    sec.set_user_active(compte_temporaire, True)
+    assert _refuse(lambda: _appelant(acces)) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+    assert _appelant(sec.create_access_token(compte_temporaire, "analyst")).role == "analyst"
+
+
+def test_le_role_vient_du_registre_et_non_du_jeton(compte_temporaire):
+    """Le role inscrit dans le jeton ne fait pas foi : un role retire restait actif."""
+    assert _appelant(sec.create_access_token(compte_temporaire, "admin")).role == "analyst"
+
+    ancien = sec.create_access_token(compte_temporaire, "analyst")
+    sec.set_user_role(compte_temporaire, "client")
+    assert _refuse(lambda: _appelant(ancien)) == 401
+    assert _appelant(sec.create_access_token(compte_temporaire, "client")).role == "client"
+
+
+def test_jeton_d_un_compte_inconnu_refuse():
+    """Une signature valide pour un compte absent du registre (supprime, ou nom
+    invente) ne donne aucun acces, et aucun rafraichissement."""
+    assert _refuse(lambda: _appelant(sec.create_access_token("compte_inexistant", "admin"))) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(
+        sec.create_refresh_token("compte_inexistant"))) == 401

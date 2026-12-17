@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import pandas as pd
 import streamlit as st
 import plotly.graph_objects as go
-from utils.data_provider import get_alerts, update_alert, RISK_COLOR, texte
+from utils.data_provider import get_alerts, modifier_alerte, champs_modifies, RISK_COLOR, texte
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 from utils.auth import require_auth
 from utils.contestation import est_contestee
@@ -67,22 +67,31 @@ def _afficher_detail_alerte(row, key_prefix: str = "row", closable: bool = False
     left, right = st.columns([3, 2])
     with left:
         sc, sa = st.columns(2)
+        statuts = ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"]
         new_status = sc.selectbox(
-            "Statut", ["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"],
-            index=["EN_ATTENTE", "EN_COURS", "CONFIRME", "FAUX_POSITIF"].index(row["status"]),
+            "Statut", statuts,
+            # Un statut inattendu en base ne doit pas faire tomber le formulaire.
+            index=statuts.index(row["status"]) if row["status"] in statuts else 0,
             key=f"{key_prefix}_st_{aid}", format_func=STATUS_FR.get,
         )
         new_analyst = sa.text_input("Analyste", value=texte(row["analyst"]), key=f"{key_prefix}_an_{aid}")
         new_comment = st.text_area("Commentaire", value=texte(row["comment"]), height=90, key=f"{key_prefix}_co_{aid}")
         if st.button("Enregistrer", type="primary", key=f"{key_prefix}_sv_{aid}"):
-            updates = {"status": new_status, "analyst": new_analyst, "comment": new_comment}
-            if update_alert(aid, updates):
-                st.session_state.pop("notif_alert_id", None)
-                st.session_state["alerte_msg"] = f"Alerte {aid} mise à jour."
-                st.rerun()
+            # Seuls les champs modifies partent : renvoyer l'analyste affiche
+            # faisait passer un simple commentaire pour une reaffectation.
+            updates = champs_modifies(row, {"status": new_status, "analyst": new_analyst,
+                                            "comment": new_comment})
+            if not updates:
+                st.info("Aucune modification à enregistrer.", icon=":material/info:")
             else:
-                st.error("La mise à jour a été refusée par l'API : rien n'a été enregistré.",
-                         icon=":material/error:")
+                ok, motif = modifier_alerte(aid, updates)
+                if ok:
+                    st.session_state.pop("notif_alert_id", None)
+                    st.session_state["alerte_msg"] = f"Alerte {aid} mise à jour."
+                    st.rerun()
+                else:
+                    st.error(f"Mise à jour refusée : {motif} Rien n'a été enregistré.",
+                             icon=":material/error:")
 
     with right:
         st.markdown(

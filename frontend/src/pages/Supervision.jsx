@@ -1,4 +1,4 @@
-import { useApi, fmt } from "../hooks/useApi";
+import { useApi } from "../hooks/useApi";
 
 const heure = (ts) =>
     new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });

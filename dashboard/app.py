@@ -125,9 +125,9 @@ ICON_EURO = '<svg viewBox="0 0 24 24"><path d="M12 8c-1.7 0-3 .9-3 2s1.3 2 3 2 3
 
 kpis = [
     ("Fraudes detectees", f"{nb_fraud}", f"{fraud_rate:.2f}% des transactions", "down", daily_fraud, "#c53030", ICON_ALERT),
-    ("Transactions", f"{len(df):,}", f"analysees par le modele", "flat", daily_tx, "#c9a84c", ICON_TX),
+    ("Transactions", f"{len(df):,}", "analysees par le modele", "flat", daily_tx, "#c9a84c", ICON_TX),
     ("Alertes elevees", f"{nb_eleve}", f"sur {len(al)} alertes", "down", np.cumsum(daily_fraud[:20]) if len(daily_fraud) >= 20 else daily_fraud, "#c9a84c", ICON_BELL),
-    ("Montant suspect", f"{montant_m:.1f}M&euro;", f"total des alertes", "flat", daily_alert, "#1a1a1a", ICON_EURO),
+    ("Montant suspect", f"{montant_m:.1f}M&euro;", "total des alertes", "flat", daily_alert, "#1a1a1a", ICON_EURO),
 ]
 
 kpi_cols = st.columns(4)

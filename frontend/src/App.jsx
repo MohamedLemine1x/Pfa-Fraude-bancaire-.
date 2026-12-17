@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { AuthProvider } from "./auth/AuthContext";
+import { useAuth } from "./auth/useAuth";
 import { request } from "./api/client";
 import Login from "./components/Login";
 import Logo from "./components/Logo";

@@ -25,11 +25,10 @@ from src.preprocessing.features import (
     engineer_features,
     compute_frequency_features,
     apply_frequency_features,
-    FEATURE_COLUMNS,
 )
 from src.preprocessing.splitter import split_data
 from src.graph.builder import build_transaction_graph
-from src.graph.features import extract_graph_features, merge_graph_features, GRAPH_FEATURE_COLUMNS
+from src.graph.features import extract_graph_features, merge_graph_features
 from src.models.trainer import train_xgboost, train_lightgbm, train_random_forest
 from src.models.stacking import train_stacking
 from src.models.evaluator import evaluate_model, compare_models
@@ -176,7 +175,7 @@ def main():
     best_name = val_comparison.iloc[0]["model"]
     best_test = test_comparison[test_comparison["model"] == best_name].iloc[0].to_dict()
     best_model = models[best_name]
-    print(f"       Best (by val): {best_name} → test AUC-PR={best_test['auc_pr']:.4f}")
+    print(f"       Best (by val): {best_name} -> test AUC-PR={best_test['auc_pr']:.4f}")
 
     # --- Step 8: Cross-validation temporelle ---
     print("[8/10] Temporal cross-validation (best model) ...")
