@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 25.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 32.
 
 | Point | Section |
 |---|---|
@@ -35,6 +35,13 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 25.
 | Scission Explicabilité / IA Metrics : deux onglets redondants retirés, un artefact de modèle n'a plus qu'un lecteur | 24 |
 | Séparation des pouvoirs : l'admin perd les données nominatives, le responsable gagne réaffectation et clôture des contestations, accueil par rôle | 25 |
 | Tests qui effaçaient la contestation de démonstration : état rétabli, plus aucun test sauté | 25.8 |
+| En-têtes de sécurité : la protection affichée en clair, valeurs brutes dans un dépliant, HSTS signalé hors production | 26 |
+| Administration d'un compte : plantage sur le rôle `responsable`, rôle inattribuable, désactivation contournable par le renouvellement, désynchronisation de `.env` signalée | 27 |
+| Réinitialisation du mot de passe par code à six chiffres, réservée aux clients, code affiché dans le terminal | 28 |
+| Bouton d'affichage du mot de passe sur les trois champs React | 29 |
+| « Failed to fetch » : `localhost` résolu en IPv6 alors que l'API n'écoutait qu'en IPv4 ; le front suit l'hôte de la page | 30 |
+| Contrat de communication front ↔ API testé : adresse appelée, origines, en-têtes, chemins, préflight CORS, double-submit | 31 |
+| Audit de sécurité : jeton survivant à la révocation des droits, 500 sur mot de passe long, énumération par chronométrage, CSRF forgeable, purge du débit | 32 |
 
 ---
 
@@ -87,6 +94,18 @@ dans `PFA.tex` (section « Résultats et analyse critique »).
 ---
 
 ## 4. Sécurité et architecture
+
+Huit techniques de durcissement sont détaillées et classées par rapport
+gain/coût dans `rapport/rapport.md`, section 32.8. Les trois premières, dans
+l'ordre recommandé :
+
+1. **Détection de rejeu d'un jeton de rafraîchissement** : révoquer toute la
+   famille de jetons issue d'une même connexion, et non le seul jeton rejoué.
+   C'est le signal de compromission le plus fiable, pour peu de code.
+2. **Préfixe `__Host-` sur le cookie CSRF** : à poser en même temps que la
+   terminaison TLS, dont il dépend.
+3. **Second facteur (TOTP) sur les comptes internes** : `admin`, `responsable`
+   et `analyst` voient les données nominatives de tous les clients.
 
 - **Authentification à deux facteurs** : absente, ce qu'un jury peut relever sur
   un outil bancaire.

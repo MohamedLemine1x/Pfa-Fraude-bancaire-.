@@ -30,12 +30,17 @@ from src.api.schemas import (
     ModelInfo,
     NotificationReadRequest,
     NotificationReadResponse,
+    ResetConfirmeRequest,
+    ResetDemandeRequest,
+    ResetResponse,
     enregistrements,
     PredictRequest,
     PredictResponse,
     ScoredTransaction,
     StatsResponse,
 )
+from src.api import reset_mdp
+from src.api.reset_mdp import ServiceReinitialisation
 from src.api.authz import (peut_voir_donnees_globales, alerte_visible,
                            filtrer_transactions, filtrer_alertes, peut,
                            STATUTS_CLOS)
@@ -79,16 +84,22 @@ from src.api.security import (
     get_lockout_remaining,
     get_rate_limit_headers,
     is_login_locked,
+    is_reset_locked,
+    get_reset_lockout_remaining,
+    record_failed_reset,
+    clear_reset_attempts,
     is_token_revoked,
     record_failed_login,
+    compte_du_jeton,
+    verifier_a_temps_constant,
     request_fingerprint,
     require_role,
     revoke_token,
     sanitize_input,
+    hash_password,
     set_auth_cookies,
     set_csrf_cookie,
     validate_csrf,
-    verify_password,
 )
 from src.db.database import AlertDatabase
 
@@ -332,7 +343,9 @@ app.add_middleware(
     TrustedHostMiddleware,
     # Starlette n'accepte le joker qu'en tete de domaine : "10.*" et "192.168.*"
     # levaient une AssertionError a la premiere requete, rendant toute l'API 500.
-    allowed_hosts=["localhost", "127.0.0.1", "*.fraudscore.local"],
+    # "::1" : la boucle locale IPv6. `localhost` se resolvant d'abord en ::1,
+    # une API lancee avec --host :: recevait un Host "[::1]" refuse en 400.
+    allowed_hosts=["localhost", "127.0.0.1", "::1", "*.fraudscore.local"],
 )
 
 # Redirection HTTPS, desactivee par defaut : en local le serveur est en clair.
@@ -390,6 +403,10 @@ async def login(body: LoginRequest, request: Request, response: Response):
 
     user = _USERS.get(body.username)
     if not user or not user.get("active"):
+        # Verification factice avant de refuser : sans elle, un compte inconnu
+        # recevait sa reponse en 4 ms contre 172 ms pour un compte connu, ce qui
+        # suffisait a dresser la liste des comptes sans deviner un mot de passe.
+        verifier_a_temps_constant(body.password, None)
         record_failed_login(ip, body.username)
         audit("login_echoue", cible=body.username, ip=ip,
               details={"motif": "compte inconnu ou desactive"})
@@ -399,7 +416,7 @@ async def login(body: LoginRequest, request: Request, response: Response):
             detail="Invalid credentials",
         )
 
-    if not verify_password(body.password, user["password_hash"]):
+    if not verifier_a_temps_constant(body.password, user["password_hash"]):
         record_failed_login(ip, body.username)
         audit("login_echoue", cible=body.username, ip=ip,
               details={"motif": "mot de passe incorrect"})
@@ -444,8 +461,17 @@ async def refresh_tokens(body: RefreshRequest, response: Response):
     if old_jti:
         revoke_token(old_jti)
 
-    user = _USERS.get(user_id)
-    role = user["role"] if user else "analyst"
+    # Le renouvellement relisait le role en base — ce qui est juste — mais sans
+    # verifier que le compte existe encore et reste actif. Un compte desactive
+    # par l'administrateur pouvait donc continuer a se forger des jetons d'acces
+    # jusqu'a expiration de son jeton de rafraichissement, et un compte supprime
+    # recevait le role de repli "analyst", c'est-a-dire le perimetre d'analyse.
+    # Les trois controles sont ceux de `compte_du_jeton`, applique aux jetons
+    # d'acces : existence, compte actif, et anteriorite a une modification du
+    # compte. Sans le troisieme, un changement de mot de passe n'atteignait pas
+    # le jeton de rafraichissement, qui vit vingt-quatre heures : celui qui
+    # l'avait derobe continuait a se forger des jetons d'acces.
+    role = compte_du_jeton(payload)["role"]
 
     access_token = create_access_token(user_id, role)
     refresh_token = create_refresh_token(user_id)
@@ -478,6 +504,104 @@ async def logout(
     audit("deconnexion", acteur=user.user_id)
     log.info("Logout: user=%s", user.user_id)
     return {"detail": "Logged out successfully"}
+
+
+# ═══════════════════════════════════════════════════════════
+# REINITIALISATION DU MOT DE PASSE — comptes clients
+# ═══════════════════════════════════════════════════════════
+
+# Le service vit ici, avec le registre et la fonction de hachage de l'API. Son
+# coeur (duree de vie, plafond d'essais, usage unique) est dans
+# src/api/reset_mdp.py, verifiable sans serveur ni compte reel.
+_reset = ServiceReinitialisation(
+    registre=_USERS, hacher=hash_password, fermer_sessions=destroy_sessions_of,
+)
+
+# Reponse unique, quel que soit le compte vise. Annoncer « compte inconnu »
+# ferait de cette page un annuaire des comptes, et « reserve aux clients »
+# revelerait le role de chacun.
+_RESET_REPONSE_NEUTRE = (
+    "Si ce compte peut etre reinitialise de cette facon, un code a six chiffres "
+    "vient d'etre remis a son titulaire."
+)
+
+
+@app.post("/api/auth/reset/request", response_model=ResetResponse)
+async def reset_demander(body: ResetDemandeRequest, request: Request):
+    """Demande un code de reinitialisation, reservee aux comptes clients.
+
+    Le code est affiche dans le **terminal du serveur**, a la place de l'envoi
+    par SMS ou courriel d'un deploiement reel. C'est la seule piece absente de
+    la procedure : duree de vie, plafond d'essais, usage unique et
+    non-enumeration sont ceux qu'on garderait en production.
+    """
+    username = sanitize_input(body.username, 64).strip()
+    ip = _get_client_ip(request)
+
+    # Meme compteur que la connexion : sans cela, cette page offrirait un canal
+    # de devinette d'identifiants a l'abri du verrouillage.
+    # Compteur propre a la reinitialisation : une saisie refusee ici ne doit
+    # pas verrouiller l'acces a la connexion (src/api/security.py).
+    if is_reset_locked(ip, username):
+        restant = get_reset_lockout_remaining(ip, username)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Trop de tentatives. Reessayez dans {restant} secondes.",
+            headers={"Retry-After": str(restant)},
+        )
+
+    resultat = _reset.demander(username)
+    audit("reset_demande", acteur=username, ip=ip,
+          details={"accepte": resultat.accepte, "motif": resultat.motif})
+
+    if resultat.accepte:
+        # Seule trace du code : le terminal de l'administrateur du serveur.
+        log.warning(
+            "\n%s\n  CODE DE REINITIALISATION\n  compte : %s\n  code   : %s\n"
+            "  valide : %d minutes\n%s",
+            "=" * 46, username, resultat.code, reset_mdp.CODE_TTL // 60, "=" * 46,
+        )
+    else:
+        record_failed_reset(ip, username)
+        log.warning("Demande de reinitialisation sans suite (%s)", resultat.motif)
+
+    return ResetResponse(message=_RESET_REPONSE_NEUTRE)
+
+
+@app.post("/api/auth/reset/confirm", response_model=ResetResponse)
+async def reset_confirmer(body: ResetConfirmeRequest, request: Request):
+    """Verifie le code et applique le nouveau mot de passe."""
+    username = sanitize_input(body.username, 64).strip()
+    code = sanitize_input(body.code, 16).strip()
+    ip = _get_client_ip(request)
+
+    # Compteur propre a la reinitialisation : une saisie refusee ici ne doit
+    # pas verrouiller l'acces a la connexion (src/api/security.py).
+    if is_reset_locked(ip, username):
+        restant = get_reset_lockout_remaining(ip, username)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Trop de tentatives. Reessayez dans {restant} secondes.",
+            headers={"Retry-After": str(restant)},
+        )
+
+    # Le mot de passe n'est pas passe a sanitize_input : la fonction retire des
+    # caracteres, ce qui enregistrerait une empreinte differente de ce que le
+    # client a saisi, et l'empecherait de se reconnecter.
+    resultat = _reset.confirmer(username, code, body.new_password)
+    audit("reset_confirme", acteur=username, ip=ip,
+          details={"accepte": resultat.accepte, "motif": resultat.motif})
+
+    if not resultat.accepte:
+        record_failed_reset(ip, username)
+        # Le motif est rendu ici : a ce stade le demandeur detient deja un code,
+        # et « code expire » ou « trois essais restants » lui est necessaire.
+        # Aucune de ces reponses ne dit si le compte existe.
+        raise HTTPException(status_code=400, detail=resultat.motif)
+
+    clear_reset_attempts(ip, username)
+    log.info("Mot de passe reinitialise par code: user=%s", username)
+    return ResetResponse(message="Mot de passe change. Vous pouvez vous connecter.")
 
 
 # ═══════════════════════════════════════════════════════════

@@ -35,6 +35,13 @@
 23. [Quatrième rôle : le responsable de cellule et l'écran de pilotage](#23-quatrième-rôle--le-responsable-de-cellule-et-lécran-de-pilotage)
 24. [Scission des écrans : un écran, un métier](#24-scission-des-écrans--un-écran-un-métier)
 25. [Chaque acteur dans son rôle : restrictions par rôle](#25-chaque-acteur-dans-son-rôle--restrictions-par-rôle)
+26. [En-têtes de sécurité : afficher l'intention, pas la valeur](#26-en-têtes-de-sécurité--afficher-lintention-pas-la-valeur)
+27. [Administration d'un compte : défauts relevés et corrigés](#27-administration-dun-compte--défauts-relevés-et-corrigés)
+28. [Réinitialisation du mot de passe par code à six chiffres](#28-réinitialisation-du-mot-de-passe-par-code-à-six-chiffres)
+29. [Affichage du mot de passe saisi](#29-affichage-du-mot-de-passe-saisi)
+30. [« Failed to fetch » : IPv6 et résolution de `localhost`](#30--failed-to-fetch--ipv6-et-résolution-de-localhost)
+31. [Test du contrat de communication front ↔ API](#31-test-du-contrat-de-communication-front--api)
+32. [Audit des mécanismes de sécurité : cinq défauts corrigés](#32-audit-des-mécanismes-de-sécurité--cinq-défauts-corrigés)
 
 ---
 
@@ -3361,3 +3368,798 @@ test n'est sauté.
 Le responsable détient le droit de réaffecter, mais **aucun écran ne l'expose** : il faut
 passer par le champ analyste de l'écran Alertes. Un bouton « assigner » depuis l'écran
 Pilotage, là où les dossiers non assignés sont justement signalés, reste la suite logique.
+
+---
+
+## 26. En-têtes de sécurité : afficher l'intention, pas la valeur
+
+### 26.1 Le problème
+
+L'onglet *Sécurité* de la Supervision affichait les huit en-têtes dans un tableau brut,
+nom et valeur. Dans une colonne étroite, cela donnait notamment :
+
+```
+Content-Security-Policy | default-src 'self'; script-src 'self'; style-src 'self'
+'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;
+img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self';
+form-action 'self'
+```
+
+Neuf directives dans une cellule. Un administrateur qui ouvre cet écran ne cherche pas à
+auditer la syntaxe d'une CSP : il veut savoir **ce qui est protégé**. La valeur brute
+occupait toute la place sans répondre à cette question, et `X-XSS-Protection: 0` donnait
+même l'impression d'une protection absente, alors que le zéro est délibéré — la CSP
+remplace cet ancien filtre.
+
+### 26.2 Ce qui est affiché
+
+Chaque en-tête est désormais accompagné d'une ligne décrivant ce qu'il empêche, déclarée
+dans `SECURITY_HEADERS_ROLE` aux côtés du dictionnaire lui-même :
+
+| Protection affichée | En-tête |
+|---|---|
+| Interdit au navigateur de deviner le type d'un fichier servi | `X-Content-Type-Options` |
+| Interdit l'affichage du site dans un cadre tiers (clickjacking) | `X-Frame-Options` |
+| Ancien filtre désactivé à dessein : la CSP le remplace | `X-XSS-Protection` |
+| Ne transmet pas l'URL complète aux sites tiers | `Referrer-Policy` |
+| Coupe caméra, micro, géolocalisation, paiement et USB | `Permissions-Policy` |
+| Aucune mise en cache des réponses, y compris par les relais | `Cache-Control`, `Pragma` |
+| N'autorise que les ressources du domaine, et aucun cadre parent | `Content-Security-Policy` |
+
+Huit en-têtes se lisent donc en **sept lignes** : `Cache-Control` et `Pragma` servent la
+même fin et partagent un libellé, les présenter séparément n'aurait fait que répéter.
+
+Les valeurs brutes n'ont pas disparu — elles sont dans un dépliant « Valeurs brutes des
+8 en-têtes », consultable quand c'est la syntaxe qui est en cause et non la protection.
+
+### 26.3 HSTS, posé seulement en production
+
+`Strict-Transport-Security` n'est pas dans `SECURITY_HEADERS` : le middleware ne l'ajoute
+que si `IS_PRODUCTION`. L'écran le reflète — la protection n'apparaît dans la liste qu'en
+production, et une note explique en développement pourquoi elle est absente : imposer
+HTTPS pendant un an sur une machine de développement rendrait le site inaccessible en
+HTTP, y compris après retrait de l'en-tête, le navigateur ayant mémorisé la consigne.
+
+### 26.4 Un en-tête ne peut plus être ajouté sans explication
+
+Le risque de cette présentation est qu'un en-tête ajouté plus tard n'ait pas de libellé :
+il serait affiché muet, ou disparaîtrait de la liste selon le sens de la valeur par
+défaut. Un test apparie les deux dictionnaires et nomme l'écart dans les deux sens :
+
+```python
+def test_chaque_entete_de_securite_est_explique():
+    assert set(sec.SECURITY_HEADERS) == set(sec.SECURITY_HEADERS_ROLE)
+```
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| Trois services démarrés sur les données de démonstration | 244 | 0 |
+
+---
+
+## 27. Administration d'un compte : défauts relevés et corrigés
+
+L'onglet *Comptes* de la Supervision a été repris point par point. Quatre défauts, dont
+un plantage reproductible.
+
+### 27.1 Sélectionner le compte « responsable » plantait la page
+
+La liste déroulante des rôles était écrite à la main :
+
+```python
+new_role = st.selectbox("Role", ["admin", "analyst", "client"],
+                        index=["admin", "analyst", "client"].index(entry["role"]))
+```
+
+Après l'ajout du quatrième rôle (section 23), cette liste était restée à trois entrées.
+Choisir le compte `responsable` faisait donc lever `ValueError: 'responsable' is not in
+list` **avant tout rendu** de la section. Le défaut passait inaperçu parce que le compte
+proposé par défaut est le premier dans l'ordre alphabétique, `analyst` : il fallait
+dérouler la liste pour atteindre le plantage.
+
+Deuxième conséquence, moins visible : le rôle `responsable` était **inattribuable** depuis
+l'application. Le compte n'existait que parce qu'il figurait dans `PROFILS_INITIAUX`.
+
+La liste part désormais de `authz.ROLES`, nouvelle déclaration unique des rôles du
+produit, et affiche les libellés lisibles plutôt que les identifiants techniques. Un test
+vérifie que tout rôle apparaissant dans `ACCES_PAGES` ou `ACCES_ACTIONS` y figure, et un
+second qu'il possède un libellé : un cinquième rôle ne pourra plus être ajouté à moitié.
+
+### 27.2 Un changement de rôle restait sans effet immédiat
+
+`get_current_user()` lit le rôle **dans le jeton** :
+
+```python
+return UserInfo(user_id=payload["sub"], role=payload["role"])
+```
+
+Changer le rôle d'un utilisateur connecté n'avait donc aucun effet tant que son jeton
+d'accès restait valide — jusqu'à quinze minutes pendant lesquelles un compte rétrogradé
+conservait ses anciens droits. Le renouvellement, lui, relit bien le rôle en base : la
+situation se résorbait seule, mais avec retard, et sans que rien ne l'annonce.
+
+L'écran ferme désormais les sessions de l'intéressé après le changement, comme il le
+faisait déjà pour la désactivation et la réinitialisation, et annonce le nombre de
+sessions fermées. Le `st.rerun()` manquant est ajouté : le tableau du dessus affichait
+l'ancien rôle jusqu'à l'interaction suivante.
+
+### 27.3 Désactiver un compte ne suffisait pas à l'empêcher de revenir
+
+La désactivation détruisait les sessions ouvertes, et la connexion vérifie bien
+`active`. Mais le **renouvellement de jeton** ne le vérifiait pas :
+
+```python
+user = _USERS.get(user_id)
+role = user["role"] if user else "analyst"
+```
+
+Deux failles dans ces deux lignes :
+
+1. Un compte désactivé pouvait continuer à se forger des jetons d'accès avec son jeton de
+   rafraîchissement, jusqu'à expiration de ce dernier. La désactivation n'était pas
+   immédiate, alors que c'est précisément l'action qu'on attend immédiate.
+2. Un compte **supprimé** recevait le rôle de repli `"analyst"` — c'est-à-dire le
+   périmètre d'analyse complet, attribué par défaut à un identifiant inconnu. Un défaut
+   qui ouvre plutôt qu'il ne ferme.
+
+Le renouvellement exige désormais un compte existant et actif, refuse en 401 sinon, et
+journalise le refus (`renouvellement_refuse`). Vérifié en service : un jeton de
+rafraîchissement cryptographiquement valide, émis pour un identifiant inexistant, reçoit
+401 et non plus un jeton d'accès.
+
+### 27.4 Une réinitialisation désynchronise `.env` sans le dire
+
+C'est le défaut qui s'est manifesté en premier, et le plus désorientant.
+
+Les mots de passe d'amorçage vivent dans `.env` (`FRAUDSCORE_PWD_*`), lus par
+`mot_de_passe_amorce()` **au seul moment de l'amorçage**. Une réinitialisation depuis
+l'écran Supervision écrit la nouvelle empreinte en base et ne touche pas à `.env`. Les
+deux divergent alors en silence.
+
+Les conséquences ne se voient pas sur l'écran, qui affiche « mot de passe réinitialisé »
+à juste titre, mais ailleurs : `tests/conftest.py` construit ses comptes avec
+`mot_de_passe_amorce()`, et la procédure de démonstration documentée renvoie à `.env`.
+Une réinitialisation du compte `analyst` a ainsi fait échouer **43 tests** sur
+« connexion refusée », sans qu'aucun message ne relie la cause à l'effet.
+
+Deux corrections, aucune ne rendant l'écran moins utile :
+
+- l'écran avertit, après la réinitialisation, que `FRAUDSCORE_PWD_<COMPTE>` contient
+  toujours l'ancienne valeur et que la démonstration s'y réfère ;
+- `test_comptes_par_defaut` nommait son échec par un `assert False` illisible ; il énumère
+  désormais les comptes en désaccord et rappelle la cause et le remède.
+
+Réécrire `.env` automatiquement a été écarté : ce fichier porte aussi les clés de
+signature, et une page web qui réécrit le fichier de secrets du serveur est un mécanisme
+dont le coût dépasse le confort qu'il apporte.
+
+### 27.5 État vérifié
+
+Les quatre comptes ont été ouverts un par un dans l'écran, par `AppTest`, les fonctions
+d'écriture étant neutralisées pour que la vérification ne modifie rien :
+
+| Compte sélectionné | Erreur | Rôles proposés |
+|---|---|---|
+| `analyst` | aucune | les 4, libellés |
+| `client` | aucune | les 4, libellés |
+| `mohamed` | aucune | les 4, libellés |
+| `responsable` | aucune (plantait avant) | les 4, libellés |
+
+### 27.6 Ce qui reste manuel
+
+Aucun écran ne permet de **créer** ou de **supprimer** un compte : la liste vient de
+`PROFILS_INITIAUX` et ne se modifie qu'en base. Pour un projet à quatre rôles de
+démonstration, c'est un choix assumé plutôt qu'un oubli — mais le défaut du §27.3, qui
+attribuait le périmètre d'analyse à un identifiant supprimé, montre que le code
+anticipait une suppression que l'interface ne propose pas.
+
+---
+
+## 28. Réinitialisation du mot de passe par code à six chiffres
+
+### 28.1 Pour qui, et pourquoi pas pour tout le monde
+
+La procédure est **réservée aux comptes clients**. Ce n'est pas une limite
+d'implémentation mais le cœur de la décision.
+
+Un analyste, un responsable ou un administrateur accède aux données de tous les clients.
+Une récupération en libre-service, sur un canal de remise non vérifié, ne convient pas à
+ce niveau d'accès : celui qui contrôle le canal contrôle le compte. Ces comptes passent
+donc par l'écran Supervision, c'est-à-dire par un collègue identifié qui engage sa
+responsabilité et laisse une trace nominative dans le journal d'audit (section 27).
+
+Le client, lui, n'a personne à qui s'adresser. Lui refuser la récupération reviendrait à
+lui faire perdre son compte à la première erreur de mémoire.
+
+### 28.2 Le code dans le terminal
+
+Le code à six chiffres est **affiché dans le terminal du serveur**, à la place de l'envoi
+par SMS ou courriel qu'un déploiement réel utiliserait :
+
+```
+==============================================
+  CODE DE REINITIALISATION
+  compte : client
+  code   : 418305
+  valide : 10 minutes
+==============================================
+```
+
+Il faut être clair sur ce que cela vaut. Le canal de remise est la **seule** pièce
+manquante : tout le reste de la procédure — durée de vie, plafond d'essais, usage unique,
+non-énumération, journalisation — est celui qu'on garderait en production. Brancher un
+envoi réel consiste à remplacer un `log.warning` par un appel au fournisseur ; aucune
+autre ligne ne change. En revanche, tant que le code passe par le terminal, la procédure
+suppose que le client a accès à ce terminal : elle est démontrable, pas déployable.
+
+### 28.3 Ce qui protège un code de six chiffres
+
+Six chiffres, c'est un million de combinaisons — quelques minutes pour un script. Le code
+seul ne protège rien ; ce sont les règles autour qui le font.
+
+| Règle | Valeur | Ce qu'elle empêche |
+|---|---|---|
+| Durée de vie | 10 min | Un code lu sur un écran laissé sans surveillance |
+| Plafond d'essais | 5, puis destruction du code | Le parcours exhaustif des combinaisons |
+| Usage unique | code effacé à la réussite | Le rejeu |
+| Un code à la fois | la demande remplace la précédente | Deux codes valides simultanés |
+| Délai entre demandes | 60 s | L'inondation du terminal, et le renouvellement indéfini de la fenêtre |
+| Empreinte salée par compte | SHA-256 de `compte:code` | Le code en clair en mémoire, et une table précalculée de six chiffres |
+| Comparaison à temps constant | `secrets.compare_digest` | La mesure du temps de réponse |
+| Vérification de l'éligibilité à la confirmation | rejouée | Un compte désactivé entre la demande et la confirmation |
+| Sessions fermées après le changement | `destroy_sessions_of` | Une session volée qui survit au changement — souvent sa raison même |
+
+Les codes vivent en mémoire du processus et ne sont pas persistés : un code de six
+chiffres valable dix minutes n'a aucune raison de survivre à un redémarrage, et le
+redémarrage les annule tous, ce qui est le comportement souhaitable.
+
+### 28.4 Ne pas transformer la page en annuaire des comptes
+
+La demande répond **la même chose dans tous les cas** :
+
+> Si ce compte peut être réinitialisé de cette façon, un code à six chiffres vient d'être
+> remis à son titulaire.
+
+Vérifié sur l'API en service, pour cinq comptes de natures différentes :
+
+| Compte visé | Réponse HTTP | Message | Code émis |
+|---|---|---|---|
+| `client` | 200 | identique | **oui** |
+| `analyst` | 200 | identique | non |
+| `responsable` | 200 | identique | non |
+| `mohamed` (admin) | 200 | identique | non |
+| `compte_inexistant` | 200 | identique | non |
+
+Répondre « compte inconnu » ferait de cette page un annuaire des comptes ; répondre
+« réservé aux clients » révélerait le rôle de chacun. Le motif réel n'est écrit que dans
+le journal d'audit, que seul l'administrateur consulte :
+
+```
+analyst      {"accepte": false, "motif": "compte inconnu, inactif ou non client"}
+client       {"accepte": true,  "motif": "code genere"}
+```
+
+Le refus à la confirmation est identique pour un compte interne et pour un compte
+inexistant — « aucun code en attente » dans les deux cas — et un test le vérifie par
+comparaison directe des deux messages.
+
+À l'étape de confirmation, en revanche, le motif **est** rendu : « code expiré », « trois
+essais restants ». À ce stade le demandeur détient déjà un code, ces indications lui sont
+nécessaires, et aucune d'elles ne dit si le compte existe.
+
+### 28.5 Un compteur propre, pour ne pas se fermer sa propre porte
+
+Premier jet : la page utilisait le compteur de tentatives de la connexion. Conséquence
+constatée à l'essai — cinq saisies refusées sur la réinitialisation verrouillaient
+l'accès au **dashboard** pour quinze minutes, pour l'auteur des saisies comme pour toute
+personne derrière la même adresse. Un agent essayant la procédure par curiosité se
+fermait ainsi sa propre porte.
+
+La page a donc son propre plafond (`RESET_MAX_TENTATIVES`, scopes `reset_ip` et
+`reset_compte`), plus haut que celui de la connexion : le parcours comporte légitimement
+plusieurs appels, et le code lui-même est déjà plafonné à cinq essais. Un test vérifie
+qu'après cinq refus de réinitialisation, la connexion du compte répond toujours 200.
+
+### 28.6 Architecture et vérification
+
+Le cœur vit dans `src/api/reset_mdp.py`, qui ne connaît ni FastAPI ni la base : le
+registre et la fonction de hachage lui sont passés. Il se vérifie donc **sans serveur et
+sans toucher à un compte réel** — c'est ce qui permet de tester le plafond d'essais et
+l'expiration sans attendre dix minutes.
+
+`tests/test_reset_mdp.py` compte 42 tests : 28 sur le service, contre un registre factice,
+et 14 sur la couche HTTP.
+
+Un chemin n'est délibérément pas rejoué contre l'API en service : la **confirmation
+réussie**. Elle changerait pour de bon le mot de passe du compte `client`, et le mot de
+passe d'amorçage de `.env` (neuf caractères) ne repasserait pas la politique de douze —
+la procédure de démonstration serait irrécupérable, exactement le défaut décrit en
+section 27.4. Ce chemin est couvert par les tests du service, qui vérifient que
+l'empreinte est bien posée et les sessions fermées.
+
+### 28.7 Côté écran
+
+`frontend/src/components/ResetMotDePasse.jsx` ajoute un parcours en deux étapes sous le
+lien « Mot de passe oublié ? » de la page de connexion.
+
+L'écran **ne cache pas** que la procédure est réservée aux clients, il l'écrit. Masquer le
+formulaire selon le rôle supposerait de connaître ce rôle avant la connexion, ce qui
+reviendrait à le publier. Le sous-titre de la page de connexion, qui annonçait encore un
+« accès réservé aux analystes fraude » alors que le client se connecte par la même page,
+a été corrigé.
+
+Rien n'a été ajouté côté dashboard : l'analyste et le responsable n'y voient aucune
+mention de cette procédure, qui ne les concerne pas.
+
+| Environnement | Réussis | Échecs |
+|---|---|---|
+| `tests/test_reset_mdp.py`, trois services démarrés | 42 | 0 |
+
+### 28.8 Ce qui reste à faire
+
+- Brancher un canal de remise réel (SMS ou courriel) à la place du terminal. Un
+  `log.warning` à remplacer, rien d'autre.
+- Les mots de passe d'amorçage de `.env` font neuf caractères et ne passeraient pas la
+  politique de douze que cette procédure impose. L'incohérence est sans danger — ils ne
+  transitent jamais par elle — mais elle mérite d'être levée.
+
+---
+
+## 29. Affichage du mot de passe saisi
+
+### 29.1 Le besoin
+
+Trois champs de mot de passe existent côté React : celui de la connexion, et les deux de
+la réinitialisation (nouveau mot de passe, confirmation). Tous masquaient la saisie sans
+possibilité de la relire.
+
+C'est surtout pénalisant sur l'écran de réinitialisation, où la politique impose douze
+caractères et où l'on saisit **deux fois** un mot de passe qu'on vient d'inventer : sans
+relecture, une faute de frappe ne se révèle qu'au message « les deux mots de passe ne
+correspondent pas », sans indiquer lequel des deux est fautif.
+
+### 29.2 Un composant, trois champs
+
+`frontend/src/components/ChampMotDePasse.jsx` porte le label, le champ et le bouton. Les
+trois champs en dérivent, plutôt que de répéter trois fois le même bouton et le même état.
+
+Trois points méritent d'être relevés.
+
+**`type="button"` sur le bouton.** Sans cet attribut, un `<button>` dans un `<form>` vaut
+soumission : cliquer sur l'œil enverrait le formulaire de connexion. C'est l'erreur
+classique de ce composant.
+
+**L'état revient à « masqué » à chaque montage**, et n'est jamais mémorisé. Un champ qui
+rouvrirait en clair exposerait le mot de passe sans que personne l'ait demandé — sur un
+poste partagé, c'est exactement ce qu'on cherche à éviter.
+
+**Le dessin est marqué `aria-hidden`**, le sens étant porté par l'`aria-label` du bouton,
+qui change avec l'état (« Afficher le mot de passe » / « Masquer le mot de passe »), avec
+`aria-pressed` pour l'état courant. Sans cela un lecteur d'écran annoncerait un graphique
+sans fonction.
+
+### 29.3 Positionnement
+
+Le bouton est posé **dans** le champ, en position absolue. Deux détails de mise en forme :
+
+- la marge basse passe du champ au conteneur. Laissée sur le champ, elle serait incluse
+  dans la boîte de référence et le bouton se centrerait trop bas ;
+- le champ reçoit un `padding-right` de 40 px, sans quoi un mot de passe long passerait
+  sous l'œil.
+
+Le contour de focus du champ englobe déjà le bouton : lui en donner un second le
+doublerait, il n'apparaît donc qu'au clavier (`:focus-visible`).
+
+### 29.4 Côté Streamlit, rien à faire
+
+Le champ « Nouveau mot de passe » de l'écran Supervision est un `st.text_input(type=
+"password")`. Streamlit 1.50 fournit déjà le bouton d'affichage — ses libellés
+`Show password` / `Hide password` figurent dans les fichiers statiques livrés avec le
+paquet. En ajouter un second aurait fait doublon.
+
+### 29.5 Vérification
+
+Le projet n'a pas d'outil de test JavaScript (`package.json` ne déclare ni Vitest ni
+Testing Library, et le script `lint` est inutilisable faute de `eslint.config.*` — défaut
+antérieur). La vérification tient donc au build et au rechargement à chaud :
+
+- `vite build` passe sans erreur ;
+- le serveur de développement a appliqué les trois mises à jour à chaud
+  (`Login.css`, `Login.jsx`, `ResetMotDePasse.jsx`) sans erreur ;
+- plus aucun `type="password"` écrit en dur ne subsiste dans `frontend/src` : les trois
+  champs passent par le composant.
+
+---
+
+## 30. « Failed to fetch » : IPv6 et résolution de `localhost`
+
+### 30.1 Le symptôme
+
+Sur l'écran de réinitialisation, la demande de code aboutissait, puis la confirmation
+échouait avec « Failed to fetch ». Le message venait du navigateur, pas de l'API : `fetch`
+ne rejette ainsi que lorsque la requête **n'aboutit pas du tout**.
+
+Le journal d'audit l'a confirmé. Des demandes enregistrées à 15:03:29, 15:06:26, 15:14:04,
+et **aucune confirmation** après 14:54 : la requête n'arrivait jamais jusqu'au serveur.
+
+### 30.2 La cause
+
+```
+resolution de localhost :    AF_INET6 ('::1', 8010)      <- essaye en premier
+                             AF_INET  ('127.0.0.1', 8010)
+
+http://[::1]:8010/health      -> 000   (connexion refusee)
+http://127.0.0.1:8010/health  -> 200
+
+ecoute reelle : Python 10741  IPv4  TCP 127.0.0.1:8010 (LISTEN)
+```
+
+Sur macOS, `localhost` se résout **d'abord en `::1`**, l'adresse de boucle locale IPv6.
+Uvicorn, lancé sans `--host`, n'écoute qu'en IPv4. Le navigateur tentait donc `::1`,
+n'obtenait rien, et rendait « Failed to fetch ».
+
+Ce qui explique aussi l'intermittence : `curl` et `requests` se rabattent sur IPv4 — c'est
+pourquoi tous mes essais en ligne de commande, le dashboard Streamlit et la suite de tests
+fonctionnaient sans rien soupçonner. Un navigateur, lui, ne se rabat pas systématiquement.
+
+### 30.3 La correction
+
+**Le front appelle l'API sur l'hôte d'où la page a été servie**, au lieu d'un `localhost`
+écrit en dur :
+
+```javascript
+const HOTE = typeof window === "undefined" ? "localhost" : window.location.hostname;
+const BASE = import.meta.env.VITE_API_URL || `http://${HOTE}:8010`;
+```
+
+Une page ouverte sur `http://127.0.0.1:5173` appelle donc `http://127.0.0.1:8010`, en
+IPv4, sur l'interface où l'API écoute réellement.
+
+Cette ligne règle du même coup un second piège que le commentaire d'origine signalait sans
+le résoudre : le cookie CSRF est `SameSite=strict`, et une page servie sur `127.0.0.1:5173`
+qui appelait `localhost:8010` voyait son cookie écarté, les deux étant considérés comme
+deux sites différents. Suivre l'hôte de la page supprime l'écart dans les deux sens.
+
+`"::1"` a par ailleurs été ajouté aux `allowed_hosts` du `TrustedHostMiddleware` : une API
+lancée avec `--host ::` recevait un en-tête `Host: [::1]` et répondait 400 « Invalid host
+header », ce qui aurait déplacé le problème sans le résoudre.
+
+Vérification, depuis l'origine `http://127.0.0.1:5173` et en IPv4 :
+
+| Requête | Code |
+|---|---|
+| Préflight `OPTIONS /api/auth/reset/request` | 200, origine autorisée |
+| `GET /api/csrf-token` | 200 |
+| `POST /api/auth/reset/request` | 200 |
+| `POST /api/auth/reset/confirm` | 400 « code invalide (4 essai(s) restant(s)) » |
+
+La confirmation atteint enfin le serveur et reçoit un refus argumenté, au lieu de
+disparaître.
+
+### 30.4 Message d'erreur
+
+« Failed to fetch » remontait tel quel jusqu'à l'écran, en anglais et sans indiquer la
+marche à suivre. `request()` et `ensureCsrf()` distinguent désormais l'échec réseau du
+refus applicatif :
+
+> Le serveur ne repond pas (http://127.0.0.1:8010). Verifiez que l'API est demarree.
+
+Le message nomme l'adresse réellement appelée — ce qui, dans ce cas précis, aurait suffi à
+faire voir le problème.
+
+### 30.5 Deux précautions pour la démonstration
+
+- **Ouvrir le front sur la même forme d'adresse que l'API.** Avec l'API sur `127.0.0.1`
+  (défaut d'uvicorn), ouvrir `http://127.0.0.1:5173`. Pour utiliser `localhost`, lancer
+  l'API avec `--host ::`.
+- **Les codes vivent en mémoire du processus.** Redémarrer l'API entre la demande et la
+  confirmation les annule tous ; la confirmation répondra « aucun code en attente ».
+
+---
+
+## 31. Test du contrat de communication front ↔ API
+
+### 31.1 Pourquoi une famille de tests à part
+
+Les trois pannes des sections 13, 28 et 30 ont un trait commun : **aucune ne vient du
+code métier**. La règle d'autorisation était juste, la vérification du code à six
+chiffres aussi, la requête n'arrivait simplement jamais — mauvaise adresse, origine non
+déclarée, en-tête non autorisé au préflight, hôte refusé par `TrustedHostMiddleware`.
+Les 268 tests existants interrogent l'API avec `requests`, c'est-à-dire sans navigateur :
+ils ne voient ni le préflight CORS, ni `SameSite`, ni la résolution de `localhost`. Ces
+pannes n'étaient donc visibles qu'à l'œil, dans un navigateur, et seulement sur la
+machine où l'écart se produisait.
+
+`tests/test_communication_api.py` couvre ce qui se situe **entre** les deux moitiés du
+projet : ce que `frontend/src/api/client.js` appelle, et ce que `src/api/main.py` accepte.
+
+### 31.2 Deux niveaux, une seule intention
+
+| Niveau | Nombre | Service requis | Ce qu'il vérifie |
+|---|---|---|---|
+| Statique | 14 | aucun | Le front et l'API se déclarent la même chose |
+| En service | 7 | API sur `:8010` | Le transport se comporte comme déclaré |
+
+Les tests statiques lisent les sources : ils tournent en intégration continue, où aucun
+service n'est lancé. Les sept autres utilisent la fixture `api_anonyme`, qui saute si
+`/health` ne répond pas — le contrat de transport se vérifie **avant toute connexion**,
+donc sans identifiant.
+
+### 31.3 Ce qui est verrouillé
+
+**L'adresse appelée.**
+
+- `test_le_front_appelle_lhote_de_la_page` : `client.js` dérive son adresse de
+  `window.location.hostname`, et aucune adresse `localhost`/`127.0.0.1` n'y est écrite en
+  dur. C'est la correction de la section 30 ; sans ce test, un copier-coller la défait.
+- `test_ladresse_de_lapi_reste_surchargeable` : `VITE_API_URL` reste prioritaire, pour
+  déployer l'API ailleurs que sur la machine qui sert la page.
+- `test_les_deux_noms_de_la_boucle_locale_sont_des_hotes_de_confiance` : `localhost`,
+  `127.0.0.1` et `::1` figurent dans `allowed_hosts`. L'omission de `::1` donnait un 400
+  « Invalid host header », indiscernable d'un serveur arrêté vu du navigateur.
+
+**Les origines et les en-têtes.** Les deux origines du serveur Vite
+(`http://localhost:5173` et `http://127.0.0.1:5173`) sont déclarées, et chacun des trois
+en-têtes que pose `client.js` — `Content-Type`, `Authorization`, `X-CSRF-Token` — figure
+dans `allow_headers`. Un garde-fou complète la paire :
+`test_aucun_entete_du_front_nest_oublie_dans_la_liste` relève par expression régulière
+tout en-tête `X-…` écrit dans `client.js` et exige qu'il soit déclaré dans le test. Un
+en-tête ajouté au front sans être autorisé côté API échouerait au préflight, sans que
+l'API soit même atteinte.
+
+**Les chemins appelés.** `test_chaque_chemin_appele_par_le_front_existe_sur_lapi` collecte
+tous les `/api/…` écrits dans `frontend/src` — les huit de `client.js`, `App.jsx`,
+`AuthContext.jsx` et `Supervision.jsx` — et vérifie que chacun est une route enregistrée
+de `app.routes`. Un chemin renommé d'un côté et oublié de l'autre ne se voyait qu'à
+l'exécution, en 404, sur l'écran concerné. Un second test
+(`test_le_front_appelle_bien_des_chemins_connus`) contrôle le collecteur lui-même : s'il
+ne trouvait plus rien, le premier passerait à vide.
+
+**Le message d'erreur réseau.** Trois tests tiennent la correction de la section 30.4 : le
+message français est présent sur **les deux** chemins réseau (`request` et `ensureCsrf`),
+il cite l'adresse appelée, et il porte le statut `0` — aucune réponse HTTP n'a eu lieu,
+ce qui distingue une API arrêtée d'un 500 et évite que l'écran propose de réessayer la
+connexion.
+
+**Le transport réel.** Le préflight répond 200 pour chacune des deux origines, renvoie
+l'origine et `Access-Control-Allow-Credentials: true`, et autorise `X-CSRF-Token` ; une
+origine inconnue ne reçoit pas son origine en retour. Un test reproduit la cause de la
+section 13 : une écriture sans jeton CSRF est refusée en 403, et la réponse **porte quand
+même** `Access-Control-Allow-Origin` — sans quoi le navigateur masque le vrai code
+derrière une erreur CORS trompeuse. Enfin le double-submit est rejoué de bout en bout :
+`/api/csrf-token` pose le cookie *et* rend le même jeton, puis une écriture munie des deux
+n'est plus refusée en 403 mais en 401.
+
+### 31.4 Un test qui ne devait pas abîmer les autres
+
+Le dernier test provoque un vrai 401. Cet échec compte dans le verrou anti-force brute, et
+ce compteur est partagé par toute la suite via `data/security.db` : cinq exécutions
+auraient suffi à bloquer les connexions des autres fichiers de test — exactement la panne
+décrite en section 28.5, mais causée cette fois par un test. L'échec est donc annulé en
+sortie, dans un bloc `finally`, pour les deux adresses de la boucle locale.
+
+### 31.5 Vérification
+
+Les tests ont été éprouvés par mutation : en réintroduisant l'adresse en dur
+(`const BASE = "http://localhost:8010";`) et en renommant un chemin
+(`/api/auth/reset/request` → `/api/auth/reset/demande`) dans `client.js`, trois tests
+passent au rouge — `test_le_front_appelle_lhote_de_la_page`,
+`test_ladresse_de_lapi_reste_surchargeable` et
+`test_chaque_chemin_appele_par_le_front_existe_sur_lapi`. Les sources ont été restaurées
+ensuite.
+
+| Exécution | Résultat |
+|---|---|
+| Fichier seul, API en service | 21 réussis |
+| Fichier seul, API arrêtée | 14 réussis, 7 sautés |
+| Mutation de `client.js` | 3 échecs ciblés, 18 réussis |
+| Suite complète | 268 réussis (contre 247), aucun nouvel échec |
+
+Les 3 échecs et 40 erreurs de la suite complète restent ceux de la section 27.4 : 41
+« connexion analyst refusee : 429 » et 2 « mot de passe de .env different », tous dus à
+la divergence entre `.env` et l'empreinte stockée du compte `analyst`. Ce fichier n'en
+ajoute aucun.
+
+---
+
+## 32. Audit des mécanismes de sécurité : cinq défauts corrigés
+
+### 32.1 Méthode
+
+Les douze mécanismes annoncés en tête de `src/api/security.py` ont été repris un par un et
+**éprouvés en service**, non relus : pour chacun, une tentative réelle contre l'API lancée,
+avant toute correction. Les surfaces revues : signature et cycle de vie des jetons, sessions,
+CSRF, limitation de débit, verrou anti-force brute, en-têtes, hachage des mots de passe,
+assainissement des entrées, cookies, empreinte de requête, autorisation par rôle, et
+construction des requêtes SQL.
+
+Deux surfaces sont ressorties saines et sont rapportées comme telles :
+
+- **Injection SQL** : aucun nom de colonne ne vient de l'extérieur. Les filtres de
+  `get_alerts` et les champs de `update_alert` sont confrontés à une liste blanche
+  (`{"risk_level", "status", "analyst", "type"}` et `{"status", "analyst", "comment",
+  "client_response"}`) avant d'entrer dans la requête ; les valeurs passent toutes par des
+  paramètres `?`. Le seul `f"…"` de `src/db/security_store.py:69` interpole un nom tiré
+  d'un tuple littéral.
+- **Autorisation des routes d'administration** : les six routes `/api/admin/*` portent
+  toutes `Depends(require_role("admin"))`.
+
+Les cinq défauts qui suivent ont tous été reproduits, puis corrigés, puis rejoués.
+
+### 32.2 Défaut 1 — un jeton d'accès survivait à la révocation des droits
+
+**Le plus grave.** L'autorisation était lue dans le jeton, donc figée à son émission.
+`get_current_user` décodait la signature, vérifiait la révocation du `jti`, et rendait
+`UserInfo(user_id=payload["sub"], role=payload["role"])` — sans jamais rouvrir le registre.
+
+La section 27.3 avait fermé la porte du **renouvellement** ; celle du **jeton d'accès**
+restait ouverte quinze minutes. Mesuré en service :
+
+| Action de l'administrateur | Effet constaté sur le jeton déjà émis |
+|---|---|
+| Désactivation du compte `client` | `/api/auth/me`, `/alerts`, `/stats` : **200** |
+| `responsable` rétrogradé en `client` | `/alerts` : **200, 296 alertes nominatives** |
+| Changement du mot de passe | aucun effet : le jeton dérobé reste utilisable |
+
+Les trois actions ferment pourtant les sessions Streamlit de la cible (section 27.2). Mais
+un JWT est autonome : `destroy_sessions_of` ne l'atteint pas, et seule la révocation du
+`jti` le ferait — or les `jti` ne sont pas rattachés à leur compte.
+
+**Correction, en deux pièces.**
+
+1. *Un horodatage d'invalidation par compte.* Une colonne `jetons_invalides_avant` a été
+   ajoutée à la table `users`, avec migration des bases déjà en service. Les trois
+   opérations qui changent ce qu'un jeton atteste — `set_role`, `set_active`,
+   `set_password_hash` — la portent à l'instant courant **plus une seconde** : `iat` étant
+   arrondi à la seconde à l'émission, sans cette marge un jeton émis dans la même seconde
+   survivrait.
+
+2. *Une relecture du registre à chaque requête.* `compte_du_jeton(payload)` applique trois
+   contrôles dans l'ordre — le compte existe, il est actif, le jeton est postérieur à la
+   dernière invalidation — et **rend le rôle du registre, non celui du jeton**. Une
+   rétrogradation s'applique donc à la requête suivante, sans attendre de reconnexion. Le
+   renouvellement (`/api/auth/refresh`) passe par la même fonction : les quinze lignes qui
+   y dupliquaient le contrôle d'activité ont disparu.
+
+Chaque refus est consigné (`jeton_refuse`) avec son motif.
+
+**Coût.** Une lecture SQLite indexée par requête authentifiée : **0,066 ms de médiane**,
+0,161 ms au pire sur 200 appels. Négligeable devant les 2 ms d'une réponse vide.
+
+**Après correction.** Compte désactivé : 401 sur les trois routes. Compte rétrogradé : 401,
+« Token predates an account change. Sign in again. »
+
+### 32.3 Défaut 2 — un mot de passe de 73 octets faisait répondre 500
+
+bcrypt n'utilise que les 72 premiers octets du secret, et la bibliothèque installée
+**lève `ValueError`** au-delà plutôt que de tronquer en silence. Or `LoginRequest` accepte
+jusqu'à 128 caractères.
+
+```
+mot de passe de  72 octets -> 401
+mot de passe de  73 octets -> 500  (connexion réinitialisée par le serveur)
+```
+
+Une erreur serveur sur la route d'authentification, atteignable **sans être authentifié** :
+le seul préalable est un jeton CSRF, que l'API délivre à qui le demande. Le même défaut
+interrompait la confirmation de réinitialisation **après** que le code eut été reconnu
+valide, et faisait afficher une trace Python à la place d'un message sur l'écran
+Supervision.
+
+**Correction.** `verify_password` rend `False` — un candidat hors borne est faux, pas une
+erreur — et `hash_password` lève un `ValueError` explicite comme dernière ligne de défense.
+La politique de `reset_mdp` gagne `LONGUEUR_MDP_MAX_OCTETS = 72`, comptée **en octets et
+non en caractères** : un accent occupe deux octets en UTF-8, donc quarante caractères
+accentués en font quatre-vingts. Le refus arrive désormais avant le hachage, avec sa
+raison, et le code reste utilisable pour un second essai.
+
+L'écran Supervision recopiait par ailleurs le minimum de douze caractères sans connaître le
+maximum ; il appelle maintenant `valider_mot_de_passe` — une seule politique pour les deux
+écrans.
+
+### 32.4 Défaut 3 — la connexion révélait l'existence d'un compte
+
+Un compte inconnu était refusé immédiatement ; un compte connu passait par bcrypt. L'écart
+se mesure au chronomètre, depuis le réseau :
+
+| Compte visé | Médiane sur 5 tentatives |
+|---|---|
+| `compte_inexistant` | **4 ms** |
+| `client` | **172 ms** |
+
+Un facteur 40. Il permettait de dresser la liste des comptes sans jamais deviner un mot de
+passe, et **annulait tout le soin pris en section 28.4** à ne rien révéler sur la page de
+réinitialisation : ce que cette page cachait, la page de connexion le disait.
+
+**Correction.** Une empreinte de référence est calculée au démarrage, et
+`verifier_a_temps_constant` la vérifie quand le compte n'existe pas. Le résultat est
+toujours faux, mais le temps passé est le même.
+
+| Compte visé | Après correction |
+|---|---|
+| `compte_inexistant` | 173 ms |
+| `client` | 178 ms |
+
+### 32.5 Défaut 4 — le double-submit CSRF acceptait une valeur inventée
+
+`validate_csrf` comparait le cookie et l'en-tête sans rien vérifier de la valeur elle-même.
+C'est la faiblesse connue du motif : **qui peut écrire le cookie choisit la même valeur des
+deux côtés**, et la paire est acceptée. Un sous-domaine compromis ou un intermédiaire sur
+une liaison en clair suffit — `SameSite=strict` gêne la lecture, pas l'écriture.
+
+**Correction.** Le jeton est désormais signé : `graine.HMAC-SHA256(clé, graine)`.
+`csrf_token_valide` rejette toute valeur dont la signature n'a pas été émise par ce
+serveur. Le front n'a rien à changer, il recopie le jeton tel qu'il le reçoit.
+
+```
+paire cookie = en-tête mais non signée -> 403 CSRF token missing or invalid
+```
+
+### 32.6 Défaut 5 — le registre de limitation de débit n'était jamais purgé
+
+`purge_security_stores` vidait les tentatives, les jetons révoqués et les sessions, mais
+pas `_rate_store` : une entrée par adresse et par compte vus depuis le démarrage y restait,
+même sans aucune requête récente. Sans conséquence de sécurité, mais c'est une fuite de
+mémoire proportionnelle au nombre de visiteurs distincts. La purge retire les clés dont
+l'horodatage le plus récent sort de la fenêtre glissante.
+
+### 32.7 Vérification
+
+`tests/test_durcissement_jetons.py` — **28 tests**, dont 23 sans service et 5 portant
+l'application en mémoire par `TestClient`, ce qui les rend indépendants du redémarrage de
+l'API. Les tests de jeton travaillent sur un **registre factice** substitué par
+`monkeypatch` : aucun compte réel n'est modifié.
+
+| Défaut | Tests |
+|---|---|
+| Jeton survivant à la révocation | 8 (compte inconnu, inactif, rôle vivant, horodatage, migration) |
+| Longueur du mot de passe | 4 (octets vs caractères, refus clair) |
+| Chronométrage | 3 (écart, résultat, justesse préservée) |
+| CSRF signé | 6 (émis, forgé ×4, altéré) |
+| Purge du débit | 1 |
+| Bout en bout | 4 (500 corrigé, CSRF forgé, compte désactivé, rôle annoncé) |
+
+**Un test existant a dû être réécrit.**
+`test_le_renouvellement_verifie_l_activite_du_compte` lisait le *texte source* de
+`refresh_tokens` à la recherche de la chaîne `'not user.get("active")'`. Regrouper les trois
+contrôles dans `compte_du_jeton` l'a fait échouer alors même que la protection s'était
+renforcée — un test qui décrit l'implémentation plutôt que le comportement. Il rejoue
+désormais un renouvellement contre l'application, avec un compte désactivé, et attend 401.
+
+Comme en section 31.4, les deux tests qui provoquent un refus de connexion alimentent le
+compteur anti-force brute partagé via `data/security.db` — ici sous l'adresse `testclient`.
+Sans remise à zéro, quelques exécutions suffisaient à les faire échouer eux-mêmes en 429 ;
+la remise a lieu avant et après chaque test, et la suite a été lancée trois fois de suite
+pour le vérifier.
+
+| Exécution | Résultat |
+|---|---|
+| `test_durcissement_jetons.py` seul, deux fois de suite | 28 réussis |
+| Suite complète, trois fois de suite | **296 réussis** (contre 268), résultat identique |
+
+Les 3 échecs et 40 erreurs restants sont ceux de la section 27.4 : 41 « connexion analyst
+refusee : 429 » et 2 « mot de passe de .env different ».
+
+> **L'API doit être redémarrée** pour que ces correctifs prennent effet : le processus en
+> cours porte encore l'ancien code, et le jeton CSRF signé n'est pas reconnu par lui.
+
+### 32.8 Techniques suggérées, non mises en œuvre
+
+Classées par rapport entre le gain et le coût.
+
+| # | Technique | Ce qu'elle apporte ici |
+|---|---|---|
+| 1 | **Détection de rejeu d'un jeton de rafraîchissement** | La rotation révoque l'ancien jeton, mais un rejeu échoue sans rien déclencher. Un vol se reconnaît pourtant à ce rejeu : la bonne réponse est de révoquer *toute la famille* de jetons issue de la même connexion, pas seulement celui-ci. Peu de code, et c'est le signal de compromission le plus fiable dont dispose un système à jetons. |
+| 2 | **Préfixe `__Host-` sur le cookie CSRF** | Interdit au navigateur qu'un sous-domaine pose ce cookie — la voie d'attaque que la signature (32.5) rend inoffensive mais n'empêche pas. Exige `Secure` et `Path=/`, donc applicable seulement derrière TLS : à poser en même temps que la terminaison TLS de production. |
+| 3 | **Second facteur (TOTP) sur les comptes internes** | `admin`, `responsable` et `analyst` donnent accès aux données nominatives de tous les clients. Un mot de passe seul y est peu proportionné, alors que le client, lui, ne voit que son propre compte. |
+| 4 | **Argon2id à la place de bcrypt** | Supprime la limite des 72 octets à l'origine du défaut 2, et resiste mieux au calcul sur carte graphique. `passlib` le gère ; la migration peut être progressive, `deprecated="auto"` réhachant à la connexion suivante. |
+| 5 | **Verrou progressif au lieu d'un palier** | Cinq tentatives puis quinze minutes fermes se retourne contre l'utilisateur légitime (c'est la panne de la section 28.5) sans gêner une attaque distribuée. Un délai qui double à chaque échec freine le script et reste indolore pour qui se trompe deux fois. |
+| 6 | **Ancrage externe du journal d'audit** | Le chaînage par empreinte détecte déjà une altération ponctuelle, mais celui qui tient la base peut réécrire toute la chaîne. Publier chaque jour la dernière empreinte ailleurs rend cette réécriture détectable. |
+| 7 | **Signature asymétrique (EdDSA) et identifiant de clé** | HS256 impose la même clé pour signer et vérifier : tout service qui vérifie peut aussi forger. Un `kid` dans l'en-tête permettrait en outre de changer de clé sans invalider les jetons en circulation. |
+| 8 | **CSP par `nonce` plutôt que `'unsafe-inline'`** | La CSP autorise encore les styles en ligne, nécessaires à Streamlit. Un `nonce` par réponse rendrait la directive stricte sans casser le rendu. |
+
+Deux constats mineurs relevés et laissés en l'état, faute d'impact démontrable :
+`cle_de_debit` décode le jeton sans vérifier son échéance, de sorte qu'un jeton périmé
+consomme encore le quota de son titulaire ; et `validate_session` enregistre l'adresse IP
+sans la comparer, seul l'agent utilisateur étant confronté — un choix défendable, une
+adresse changeant légitimement en cours de session.

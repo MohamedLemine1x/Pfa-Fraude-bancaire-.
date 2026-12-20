@@ -1,6 +1,8 @@
 import { useState } from "react";
 import Logo from "./Logo";
 import { useAuth } from "../auth/AuthContext";
+import ResetMotDePasse from "./ResetMotDePasse";
+import ChampMotDePasse from "./ChampMotDePasse";
 import "./Login.css";
 
 export default function Login() {
@@ -8,6 +10,7 @@ export default function Login() {
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
+    const [oubli, setOubli] = useState(false);
 
     async function onSubmit(e) {
         e.preventDefault();
@@ -34,9 +37,10 @@ export default function Login() {
                 </div>
             </div>
 
+            {oubli ? <ResetMotDePasse onRetour={() => { setOubli(false); setError(""); }} /> : (
             <form className="auth-card" onSubmit={onSubmit}>
                 <div className="auth-card-head">Connexion</div>
-                <div className="auth-card-sub">Acces reserve aux analystes fraude</div>
+                <div className="auth-card-sub">Acces reserve aux comptes autorises</div>
 
                 <label htmlFor="username">Utilisateur</label>
                 <input
@@ -47,11 +51,9 @@ export default function Login() {
                     onChange={(e) => setUsername(e.target.value)}
                 />
 
-                <label htmlFor="password">Mot de passe</label>
-                <input
+                <ChampMotDePasse
                     id="password"
-                    type="password"
-                    autoComplete="current-password"
+                    label="Mot de passe"
                     placeholder="Votre mot de passe"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -62,7 +64,13 @@ export default function Login() {
                 <button type="submit" disabled={loading || !username || !password}>
                     {loading ? "Connexion..." : "Se connecter"}
                 </button>
+
+                <button type="button" className="auth-lien"
+                        onClick={() => setOubli(true)}>
+                    Mot de passe oublie ?
+                </button>
             </form>
+            )}
 
             <div className="auth-foot">
                 <b>v1.0.0</b> · PFA 5IIR · Session inactive revoquee apres 30 min

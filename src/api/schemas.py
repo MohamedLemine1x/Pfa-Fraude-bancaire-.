@@ -63,6 +63,29 @@ class AlertUpdate(BaseModel):
     client_response: Optional[str] = None
 
 
+class ResetDemandeRequest(BaseModel):
+    """Demande d'un code de reinitialisation."""
+
+    username: str = Field(..., min_length=1, max_length=64)
+
+
+class ResetConfirmeRequest(BaseModel):
+    """Code recu et nouveau mot de passe choisi."""
+
+    username: str = Field(..., min_length=1, max_length=64)
+    # Six chiffres, mais la longueur n'est pas contrainte ici : un code mal
+    # saisi doit compter comme un essai rate, pas comme une requete malformee,
+    # sans quoi le plafond d'essais serait contournable.
+    code: str = Field(..., min_length=1, max_length=16)
+    new_password: str = Field(..., min_length=1, max_length=128)
+
+
+class ResetResponse(BaseModel):
+    """Reponse volontairement identique quel que soit le compte vise."""
+
+    message: str
+
+
 class NotificationReadRequest(BaseModel):
     """Accuses de lecture a enregistrer ou a retirer.
 

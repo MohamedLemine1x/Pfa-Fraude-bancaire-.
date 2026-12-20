@@ -13,6 +13,12 @@ from __future__ import annotations
 
 import pandas as pd
 
+# Les roles du produit, dans l'ordre hierarchique. L'ecran d'administration des
+# comptes proposait une liste ecrite a la main, restee a trois roles : selectionner
+# le compte `responsable` plantait la page (ValueError), et le role etait
+# inattribuable. Toute liste de roles part desormais d'ici.
+ROLES = ("admin", "responsable", "analyst", "client")
+
 # Cycle de vie d'un dossier. Ces statuts etaient ecrits trois fois (deux
 # modules du dashboard, et l'API) ; ils vivent ici, aux cotes des regles qui
 # s'en servent : clore un dossier est une action soumise a autorisation.
