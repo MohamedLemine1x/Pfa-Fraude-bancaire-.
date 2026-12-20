@@ -17,6 +17,8 @@ st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 user = require_auth(page="6_Supervision")
 
 from src.api import security as sec  # noqa: E402  (apres le controle de role)
+from src.api.authz import ROLES  # noqa: E402
+from src.api.reset_mdp import valider_mot_de_passe  # noqa: E402
 
 with st.sidebar:
     sidebar_nav()
@@ -129,7 +131,28 @@ with tab_sec:
         )
 
         st.subheader("En-tetes de securite")
-        _table([{"En-tete": k, "Valeur": v} for k, v in sec.SECURITY_HEADERS.items()])
+        # La valeur brute d'une CSP tient sur neuf directives : affichee telle
+        # quelle dans une cellule, elle ne disait rien a qui la lit. On montre
+        # ce que chaque en-tete empeche ; les valeurs restent dans le depliant.
+        protections = []
+        for entete, valeur in sec.SECURITY_HEADERS.items():
+            role = sec.SECURITY_HEADERS_ROLE.get(entete, "")
+            if role and role not in protections:
+                protections.append(role)
+        if sec.IS_PRODUCTION:
+            protections.append("Impose HTTPS pendant un an (HSTS)")
+
+        html('<div class="sec-entetes">'
+             + "".join(f'<div class="sec-entete">{t}</div>' for t in protections)
+             + "</div>")
+        if not sec.IS_PRODUCTION:
+            html('<div class="pil-note">HSTS n\'est pose qu\'en production : '
+                 "l'imposer en developpement rendrait le site inaccessible en "
+                 "HTTP sur cette machine.</div>")
+
+        with st.expander(f"Valeurs brutes des {len(sec.SECURITY_HEADERS)} en-tetes"):
+            _table([{"En-tete": k, "Valeur": v} for k, v in sec.SECURITY_HEADERS.items()],
+                   columns=["En-tete", "Valeur"])
 
 # ══ Comptes ═════════════════════════════════════════════════
 with tab_users:
@@ -152,16 +175,26 @@ with tab_users:
 
     c1, c2 = st.columns(2)
     with c1:
+        # La liste vient de src/api/authz.py : ecrite a la main, elle etait
+        # restee a trois roles, et choisir le compte `responsable` plantait la
+        # page faute de trouver son role dans la liste.
+        roles = list(ROLES)
+        actuel = entry["role"] if entry["role"] in roles else roles[0]
         new_role = st.selectbox(
-            "Role", ["admin", "analyst", "client"],
-            index=["admin", "analyst", "client"].index(entry["role"]),
+            "Role", roles, index=roles.index(actuel),
+            format_func=lambda r: ROLE_LABELS.get(r, r),
             disabled=is_self,
         )
         if st.button("Appliquer le role", disabled=is_self, icon=":material/badge:"):
             sec.set_user_role(target, new_role)
             sec.audit("changement_role", acteur=user["username"], cible=target,
                       details={"nouveau_role": new_role})
-            st.success(f"{target} est desormais {new_role}.")
+            # Le role voyage dans le jeton : sans fermer ses sessions, l'interesse
+            # conserverait ses anciens droits jusqu'a expiration du jeton d'acces.
+            fermees = sec.destroy_sessions_of(target)
+            st.success(f"{target} est desormais {ROLE_LABELS.get(new_role, new_role)}"
+                       f" — {fermees} session(s) fermee(s).")
+            st.rerun()
 
         label = "Desactiver" if entry.get("active") else "Reactiver"
         if st.button(f"{label} le compte", disabled=is_self, icon=":material/block:"):
@@ -174,13 +207,25 @@ with tab_users:
     with c2:
         pwd = st.text_input("Nouveau mot de passe", type="password")
         if st.button("Reinitialiser le mot de passe", icon=":material/key:"):
-            if len(pwd) < 12:
-                st.error("12 caracteres minimum.", icon=":material/error:")
+            # Meme politique que la reinitialisation par code : une seule regle
+            # pour les deux ecrans. Le minimum etait recopie ici, et le maximum
+            # manquait — un mot de passe de plus de 72 octets faisait echouer le
+            # hachage et affichait une trace a la place d'un message.
+            motif = valider_mot_de_passe(pwd)
+            if motif:
+                st.error(motif, icon=":material/error:")
             else:
                 sec.set_user_password(target, pwd)
                 sec.audit("reinitialisation_mdp", acteur=user["username"], cible=target)
                 sec.destroy_sessions_of(target)
                 st.success(f"Mot de passe de {target} reinitialise, ses sessions fermees.")
+                st.warning(
+                    f"`.env` n'est pas mis a jour : `FRAUDSCORE_PWD_{target.upper()}` "
+                    "contient toujours l'ancien mot de passe. Les tests et la "
+                    "procedure de demonstration s'y referent et echoueront tant "
+                    "que les deux ne concordent pas.",
+                    icon=":material/warning:",
+                )
 
     if is_self:
         st.caption(

@@ -116,12 +116,53 @@ pwd_context = CryptContext(
 )
 
 
+# bcrypt ne prend en compte que les 72 premiers octets, et la bibliotheque
+# installee leve `ValueError` au-dela au lieu de tronquer en silence. Sans cette
+# borne, un mot de passe de 73 octets faisait repondre 500 a /api/auth/login —
+# une erreur serveur atteignable sans etre authentifie — et interrompait la
+# confirmation de reinitialisation au moment du hachage.
+BCRYPT_MAX_OCTETS = 72
+
+
+def _trop_long(mot_de_passe: str) -> bool:
+    return len(mot_de_passe.encode("utf-8")) > BCRYPT_MAX_OCTETS
+
+
 def hash_password(password: str) -> str:
+    if _trop_long(password):
+        raise ValueError(
+            f"Mot de passe trop long : {BCRYPT_MAX_OCTETS} octets au maximum.")
     return pwd_context.hash(password)
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """Un candidat hors borne est faux, pas une erreur : le refuser ici evite de
+    transformer une saisie trop longue en erreur serveur."""
+    if _trop_long(plain):
+        return False
     return pwd_context.verify(plain, hashed)
+
+
+# Empreinte de reference, calculee une fois au demarrage, pour egaliser le temps
+# de reponse d'une connexion visant un compte inexistant.
+#
+# Mesure avant correction : 4 ms pour un compte inconnu, 172 ms pour un compte
+# connu — bcrypt n'etant execute que dans le second cas. L'ecart, d'un facteur
+# 40, permettait d'enumerer les comptes sans jamais deviner un mot de passe, et
+# annulait le soin pris a ne rien reveler sur la page de reinitialisation.
+_HASH_FACTICE = pwd_context.hash("empreinte de reference, sans usage")
+
+
+def verifier_a_temps_constant(mot_de_passe: str, empreinte: str | None) -> bool:
+    """Verifie l'empreinte ; si le compte n'existe pas, en verifie une factice.
+
+    Le resultat est toujours faux dans le second cas, mais le temps passe est le
+    meme : la reponse ne dit plus si le compte existe.
+    """
+    if empreinte is None:
+        verify_password(mot_de_passe, _HASH_FACTICE)
+        return False
+    return verify_password(mot_de_passe, empreinte)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -284,8 +325,34 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 CSRF_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
+# Double-submit signe.
+#
+# Le motif classique compare le cookie et l'en-tete, sans rien verifier de la
+# valeur elle-meme : qui peut *ecrire* le cookie — un sous-domaine compromis, un
+# intermediaire sur une liaison en clair — choisit la meme valeur des deux cotes
+# et la paire est acceptee. En signant le jeton avec la cle du serveur, cette
+# valeur ne peut plus etre inventee : l'attaquant devrait aussi connaitre la cle.
+#
+# Le front n'a rien a changer, il recopie le jeton tel qu'il le recoit.
+_CSRF_SIGNATURE_OCTETS = 16
+
+
+def _signer_csrf(graine: str) -> str:
+    return hmac.new(SECRET_KEY.encode(), graine.encode(),
+                    hashlib.sha256).hexdigest()[:_CSRF_SIGNATURE_OCTETS * 2]
+
+
 def generate_csrf_token() -> str:
-    return secrets.token_urlsafe(32)
+    graine = secrets.token_urlsafe(32)
+    return f"{graine}.{_signer_csrf(graine)}"
+
+
+def csrf_token_valide(token: str) -> bool:
+    """Vrai si le jeton porte une signature emise par ce serveur."""
+    graine, _, signature = token.rpartition(".")
+    if not graine or not signature:
+        return False
+    return hmac.compare_digest(signature, _signer_csrf(graine))
 
 
 def set_csrf_cookie(response: Response, token: str) -> None:
@@ -310,7 +377,10 @@ def validate_csrf(request: Request) -> bool:
     if not cookie_token or not header_token:
         return False
 
-    return hmac.compare_digest(cookie_token, header_token)
+    if not hmac.compare_digest(cookie_token, header_token):
+        return False
+
+    return csrf_token_valide(cookie_token)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -404,6 +474,52 @@ def record_failed_login(ip: str, compte: str = "") -> None:
         _secu.record_attempt(compte, "compte")
 
 
+# ── Compteur propre a la reinitialisation ───────────────────
+#
+# La page de reinitialisation partageait le compteur de la connexion : cinq
+# saisies refusees y verrouillaient l'acces au dashboard pour quinze minutes,
+# pour l'auteur comme pour toute personne derriere la meme adresse. Un agent
+# essayant la procedure par curiosite se fermait ainsi sa propre porte.
+#
+# Elle a donc son propre plafond. Plus haut que celui de la connexion : le
+# parcours comporte legitimement plusieurs appels (demande, puis code mal
+# recopie), et le code lui-meme est deja plafonne a cinq essais par
+# `reset_mdp.MAX_TENTATIVES`, qui le detruit au-dela.
+RESET_MAX_TENTATIVES = int(os.getenv("RESET_MAX_TENTATIVES", "10"))
+RESET_LOCKOUT_SECONDS = int(os.getenv("RESET_LOCKOUT_SECONDS", "900"))
+
+
+def record_failed_reset(ip: str, compte: str = "") -> None:
+    _secu.record_attempt(ip, "reset_ip")
+    if compte:
+        _secu.record_attempt(compte, "reset_compte")
+
+
+def is_reset_locked(ip: str, compte: str = "") -> bool:
+    if _secu.count_attempts(ip, "reset_ip",
+                            RESET_LOCKOUT_SECONDS) >= RESET_MAX_TENTATIVES:
+        return True
+    return bool(compte) and _secu.count_attempts(
+        compte, "reset_compte", RESET_LOCKOUT_SECONDS) >= RESET_MAX_TENTATIVES
+
+
+def clear_reset_attempts(ip: str, compte: str = "") -> None:
+    _secu.clear_attempts(ip, "reset_ip")
+    if compte:
+        _secu.clear_attempts(compte, "reset_compte")
+
+
+def get_reset_lockout_remaining(ip: str, compte: str = "") -> int:
+    plus_vieux = [t for t in (
+        _secu.oldest_attempt(ip, "reset_ip", RESET_LOCKOUT_SECONDS),
+        _secu.oldest_attempt(compte, "reset_compte", RESET_LOCKOUT_SECONDS)
+        if compte else None,
+    ) if t]
+    if not plus_vieux:
+        return 0
+    return max(0, int(RESET_LOCKOUT_SECONDS - (time.time() - min(plus_vieux))))
+
+
 def is_login_locked(ip: str, compte: str = "") -> bool:
     if _secu.count_attempts(ip, "ip", LOGIN_LOCKOUT_SECONDS) >= MAX_LOGIN_ATTEMPTS:
         return True
@@ -429,10 +545,20 @@ def get_lockout_remaining(ip: str, compte: str = "") -> int:
 
 def purge_security_stores() -> dict[str, int]:
     """Purge les enregistrements perimes : les registres restent bornes."""
+    # Le registre de debit vit en memoire et n'etait jamais vide : il gardait
+    # une entree par adresse et par compte vus depuis le demarrage, meme sans
+    # aucune requete recente.
+    perimes = [cle for cle, horodatages in list(_rate_store.items())
+               if not horodatages or max(horodatages) < time.time() - RATE_LIMIT_WINDOW]
+    for cle in perimes:
+        _rate_store.pop(cle, None)
+
     return {
-        "tentatives": _secu.purge_attempts(LOGIN_LOCKOUT_SECONDS),
+        "tentatives": _secu.purge_attempts(
+            max(LOGIN_LOCKOUT_SECONDS, RESET_LOCKOUT_SECONDS)),
         "jetons_revoques": _secu.purge_revoked(),
         "sessions": cleanup_expired_sessions(),
+        "debit": len(perimes),
     }
 
 
@@ -500,6 +626,34 @@ SECURITY_HEADERS = {
 }
 
 HSTS_HEADER = "max-age=31536000; includeSubDomains; preload"
+
+# Ce que chaque en-tete empeche, en une ligne.
+#
+# La valeur brute d'une CSP ou d'une Permissions-Policy tient sur plusieurs
+# lignes et ne dit rien a qui la lit : l'ecran de supervision affiche cette
+# intention, la valeur restant consultable. Les en-tetes qui vont par paire
+# (Cache-Control et Pragma) partagent un meme libelle.
+#
+# Un test verifie que ce dictionnaire couvre exactement SECURITY_HEADERS : un
+# en-tete ajoute sans explication serait affiche sans qu'on sache ce qu'il fait.
+SECURITY_HEADERS_ROLE = {
+    "X-Content-Type-Options":
+        "Interdit au navigateur de deviner le type d'un fichier servi",
+    "X-Frame-Options":
+        "Interdit l'affichage du site dans un cadre tiers (clickjacking)",
+    "X-XSS-Protection":
+        "Ancien filtre desactive a dessein : la CSP le remplace",
+    "Referrer-Policy":
+        "Ne transmet pas l'URL complete aux sites tiers",
+    "Permissions-Policy":
+        "Coupe camera, micro, geolocalisation, paiement et USB",
+    "Cache-Control":
+        "Aucune mise en cache des reponses, y compris par les relais",
+    "Pragma":
+        "Aucune mise en cache des reponses, y compris par les relais",
+    "Content-Security-Policy":
+        "N'autorise que les ressources du domaine, et aucun cadre parent",
+}
 
 
 # ═══════════════════════════════════════════════════════════
@@ -606,7 +760,48 @@ async def get_current_user(
             detail="Token has been revoked",
         )
 
-    return UserInfo(user_id=payload["sub"], role=payload["role"])
+    return UserInfo(**compte_du_jeton(payload))
+
+
+def compte_du_jeton(payload: dict) -> dict:
+    """Confronte un jeton valide au registre, et rend le compte a jour.
+
+    Le role etait lu dans le jeton, donc fige a son emission. Un compte
+    desactive, retrograde ou dont le mot de passe venait d'etre change gardait
+    ses droits jusqu'a l'echeance du jeton — quinze minutes. Verifie en service
+    avant correction : un compte desactive obtenait encore 200 sur /alerts, et
+    un responsable retrograde en client lisait toujours les 296 alertes
+    nominatives.
+
+    Trois controles, dans cet ordre : le compte existe, il est actif, et le
+    jeton est posterieur a la derniere invalidation. Le role rendu est celui du
+    registre, non celui du jeton : une rétrogradation s'applique a la requete
+    suivante sans attendre une reconnexion.
+    """
+    user_id = payload["sub"]
+    compte = _USERS.get(user_id)
+
+    if not compte or not compte.get("active"):
+        audit("jeton_refuse", acteur=user_id,
+              details={"motif": "compte inconnu ou desactive"})
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account is no longer active",
+        )
+
+    seuil = compte.get("jetons_invalides_avant") or 0
+    emis_a = payload.get("iat", 0)
+    if isinstance(emis_a, datetime):
+        emis_a = emis_a.timestamp()
+    if seuil and emis_a and emis_a < seuil:
+        audit("jeton_refuse", acteur=user_id,
+              details={"motif": "jeton anterieur a une modification du compte"})
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token predates an account change. Sign in again.",
+        )
+
+    return {"user_id": user_id, "role": compte["role"]}
 
 
 # ═══════════════════════════════════════════════════════════

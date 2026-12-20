@@ -16,10 +16,25 @@ def test_bcrypt_sale_chaque_hachage():
 
 
 def test_comptes_par_defaut():
+    """`.env` et les empreintes en base doivent concorder.
+
+    Le message nomme la cause : une reinitialisation faite depuis l'ecran
+    Supervision n'ecrit pas dans `.env`, et la divergence fait ensuite echouer
+    toute la suite sur « connexion refusee », sans indiquer pourquoi.
+    """
     from conftest import COMPTES
 
-    for user, mdp in COMPTES.items():
-        assert sec.verify_password(mdp, sec._USERS[user]["password_hash"])
+    desaccord = [
+        user for user, mdp in COMPTES.items()
+        if not sec.verify_password(mdp, sec._USERS[user]["password_hash"])
+    ]
+    assert not desaccord, (
+        "mot de passe de .env different de l'empreinte en base pour "
+        f"{desaccord} — une reinitialisation depuis l'ecran Supervision n'ecrit "
+        "pas dans .env. Remettez FRAUDSCORE_PWD_"
+        f"{desaccord[0].upper() if desaccord else ''} en accord, ou reinitialisez "
+        "le compte a la valeur de .env."
+    )
     assert sec._USERS["client"]["account"], "le client doit etre rattache a un compte"
 
 
@@ -111,3 +126,94 @@ def test_huit_entetes_de_securite():
     attendus = {"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
                 "Permissions-Policy", "Content-Security-Policy"}
     assert attendus <= set(sec.SECURITY_HEADERS)
+
+
+def test_chaque_entete_de_securite_est_explique():
+    """L'ecran de supervision affiche ce que chaque en-tete empeche, et non sa
+    valeur brute : une CSP de neuf directives ne disait rien a qui la lisait.
+
+    Un en-tete ajoute sans explication serait affiche muet, ou disparaitrait de
+    la liste des protections selon le sens du defaut. Les deux dictionnaires
+    doivent donc porter exactement les memes cles.
+    """
+    assert set(sec.SECURITY_HEADERS) == set(sec.SECURITY_HEADERS_ROLE), (
+        "sans explication : "
+        f"{sorted(set(sec.SECURITY_HEADERS) - set(sec.SECURITY_HEADERS_ROLE))} ; "
+        "explique mais jamais pose : "
+        f"{sorted(set(sec.SECURITY_HEADERS_ROLE) - set(sec.SECURITY_HEADERS))}"
+    )
+    assert all(v.strip() for v in sec.SECURITY_HEADERS_ROLE.values())
+
+
+# ── Administration d'un compte ───────────────────────────────
+def test_la_liste_des_roles_couvre_les_roles_declares():
+    """L'ecran d'administration proposait une liste de roles ecrite a la main,
+    restee a trois entrees apres l'ajout du responsable : selectionner ce compte
+    plantait la page, et le role etait inattribuable. La liste part desormais de
+    `authz.ROLES`, qui doit couvrir tous les roles ayant des droits."""
+    from src.api import authz
+
+    declares = set(authz.ROLES)
+    avec_ecrans = {r for roles in authz.ACCES_PAGES.values() for r in roles}
+    avec_actions = {r for roles in authz.ACCES_ACTIONS.values() for r in roles}
+    manquants = (avec_ecrans | avec_actions) - declares
+    assert not manquants, f"roles ayant des droits mais absents de ROLES : {manquants}"
+
+
+def test_chaque_role_a_un_libelle_lisible():
+    """La liste deroulante affiche les libelles : un role sans libelle y
+    apparaitrait sous son identifiant technique."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dashboard"))
+    from utils.auth import ROLE_LABELS
+    from src.api import authz
+
+    assert set(authz.ROLES) <= set(ROLE_LABELS), (
+        f"sans libelle : {sorted(set(authz.ROLES) - set(ROLE_LABELS))}"
+    )
+
+
+def test_renouvellement_refuse_a_un_compte_inconnu(api):
+    """Le renouvellement relisait le role en base, mais retombait sur "analyst"
+    quand le compte n'existait plus : un compte supprime obtenait le perimetre
+    d'analyse. Il verifie desormais l'existence et l'activite du compte.
+    """
+    jeton = sec.create_refresh_token("compte_supprime")
+    r = api.post("/api/auth/refresh", {"refresh_token": jeton})
+    assert r.status_code == 401, r.text
+
+
+def test_le_renouvellement_verifie_l_activite_du_compte(monkeypatch):
+    """Desactiver un compte n'avait d'effet que sur ses sessions ouvertes ; son
+    jeton de rafraichissement restait exploitable vingt-quatre heures.
+
+    Ce test lisait le texte source a la recherche du controle. Il echouait des
+    que celui-ci etait deplace — ce qui est arrive quand les trois verifications
+    ont ete regroupees dans `compte_du_jeton` (section 32) — alors meme que la
+    protection s'etait renforcee. Il eprouve desormais le comportement : le
+    renouvellement est rejoue contre l'application, sur un registre factice.
+    """
+    from fastapi.testclient import TestClient
+
+    import src.api.security as sec
+    from src.api.main import app
+    from tests.test_durcissement_jetons import RegistreFactice, _compte
+
+    faux = RegistreFactice({"essai": _compte()})
+    monkeypatch.setattr(sec, "_USERS", faux)
+
+    client = TestClient(app, base_url="http://127.0.0.1")
+    jeton = sec.create_refresh_token("essai")
+    entetes = {"X-CSRF-Token": client.get("/api/csrf-token").json()["csrf_token"]}
+
+    r = client.post("/api/auth/refresh", json={"refresh_token": jeton}, headers=entetes)
+    assert r.status_code == 200, r.text
+
+    faux.comptes["essai"]["active"] = False
+    jeton = sec.create_refresh_token("essai")
+    entetes = {"X-CSRF-Token": client.get("/api/csrf-token").json()["csrf_token"]}
+    r = client.post("/api/auth/refresh", json={"refresh_token": jeton}, headers=entetes)
+    assert r.status_code == 401, (
+        f"un compte desactive a renouvele son jeton : {r.status_code}")

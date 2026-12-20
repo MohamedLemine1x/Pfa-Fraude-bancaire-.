@@ -33,7 +33,12 @@ CREATE TABLE IF NOT EXISTS users (
     analyst_name  TEXT DEFAULT '',
     active        INTEGER DEFAULT 1,
     created_at    REAL,
-    updated_at    REAL
+    updated_at    REAL,
+    -- Instant avant lequel tout jeton de ce compte est refuse. Un jeton JWT
+    -- etant autonome, desactiver un compte ou changer son role ne l'atteignait
+    -- pas : il restait valable jusqu'a son echeance. Cet horodatage rend
+    -- l'invalidation immediate sans renoncer a l'absence d'etat du jeton.
+    jetons_invalides_avant REAL DEFAULT 0
 );
 """
 
@@ -77,6 +82,12 @@ class UserStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            # Migration d'une base anterieure a la colonne d'invalidation.
+            colonnes = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+            if "jetons_invalides_avant" not in colonnes:
+                conn.execute("ALTER TABLE users ADD COLUMN "
+                             "jetons_invalides_avant REAL DEFAULT 0")
+                log.info("Registre : colonne d'invalidation des jetons ajoutee")
             presents = {
                 r[0] for r in conn.execute("SELECT username FROM users").fetchall()
             }
@@ -135,14 +146,33 @@ class UserStore:
                 (valeur, time.time(), username))
         return cur.rowcount > 0
 
+    def invalider_jetons(self, username: str) -> bool:
+        """Refuse tout jeton de ce compte emis jusqu'a maintenant.
+
+        Appele par les trois operations qui changent ce qu'un jeton atteste :
+        changement de role, desactivation, changement de mot de passe. Une
+        seconde est ajoutee car `iat` est arrondi a la seconde a l'emission :
+        sans cette marge, un jeton emis dans la meme seconde survivrait.
+        """
+        return self._maj(username, "jetons_invalides_avant", time.time() + 1)
+
     def set_role(self, username: str, role: str) -> bool:
-        return self._maj(username, "role", role)
+        change = self._maj(username, "role", role)
+        if change:
+            self.invalider_jetons(username)
+        return change
 
     def set_active(self, username: str, actif: bool) -> bool:
-        return self._maj(username, "active", 1 if actif else 0)
+        change = self._maj(username, "active", 1 if actif else 0)
+        if change:
+            self.invalider_jetons(username)
+        return change
 
     def set_password_hash(self, username: str, empreinte: str) -> bool:
-        return self._maj(username, "password_hash", empreinte)
+        change = self._maj(username, "password_hash", empreinte)
+        if change:
+            self.invalider_jetons(username)
+        return change
 
     def create(self, username: str, password_hash: str, role: str,
                account: str = "", analyst_name: str = "") -> None:

@@ -486,6 +486,20 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
     background:#faf8f5; border:1px dashed #e5dfd4; border-radius:9px; padding:9px 12px;
 }
 
+/* ── Supervision : en-tetes de securite ──────────────────── */
+/* Une ligne par protection, cochee : l'en-tete est pose, ce qu'il empeche
+   se lit d'un coup d'oeil. Les valeurs brutes vivent dans le depliant. */
+.sec-entetes { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.sec-entete {
+    position: relative; font-size: 12.5px; color: #3f3a35; line-height: 1.5;
+    background: #f7faf7; border: 1px solid #d9e8dc; border-radius: 9px;
+    padding: 8px 12px 8px 30px;
+}
+.sec-entete::before {
+    content: "\2713"; position: absolute; left: 11px; top: 7px;
+    color: #48bb78; font-weight: 800; font-size: 12px;
+}
+
 /* ── page IA Metrics ─────────────────────────────────────── */
 .ia-bandeau {
     display: block; background: #fdf6e8; border: 1px solid #e3cf9a;
