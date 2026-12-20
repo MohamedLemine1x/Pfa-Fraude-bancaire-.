@@ -48,6 +48,15 @@ def test_remise_de_session_fournit_un_jeton_renouvelable(api, jetons):
                     {"refresh_token": session["refresh_token"]}).status_code == 401
 
 
+def _dossier_ouvert_du_client(api, jetons):
+    """Alerte du client encore ouverte : sur un dossier clos, l'API refuse
+    desormais la reponse (409), ce qui n'est pas l'objet de ces tests."""
+    for a in api.get("/alerts?limit=50", token=jetons["client"]).json()["alerts"]:
+        if a["status"] in ("EN_ATTENTE", "EN_COURS"):
+            return a
+    pytest.skip("aucun dossier ouvert pour le client de demonstration")
+
+
 def test_dashboard_ecrit_avec_le_jeton_csrf(api, jetons):
     """update_alert() du dashboard doit franchir le middleware CSRF.
 
@@ -56,7 +65,7 @@ def test_dashboard_ecrit_avec_le_jeton_csrf(api, jetons):
     """
     import utils.data_provider as dp
 
-    depart = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]
+    depart = _dossier_ouvert_du_client(api, jetons)
     sienne = depart["alert_id"]
     try:
         r = dp._ecriture_csrf().patch(f"{dp.API_URL}/alerts/{sienne}",
@@ -103,7 +112,7 @@ def test_client_ne_voit_que_ses_alertes(api, jetons):
 
 def test_client_ne_modifie_que_sa_reponse(api, jetons):
     """Le PATCH acceptait toute modification de tout appelant authentifie."""
-    depart = api.get("/alerts?limit=1", token=jetons["client"]).json()["alerts"][0]
+    depart = _dossier_ouvert_du_client(api, jetons)
     sienne = depart["alert_id"]
     try:
         assert api.post(f"/alerts/{sienne}", {"client_response": "reconnue"},
@@ -208,9 +217,13 @@ def test_endpoint_admin(api, jetons, role, attendu):
 
 def test_alerte_d_un_tiers_invisible_au_client(api, jetons):
     """404 et non 403 : un 403 confirmerait l'existence de la ressource."""
-    premiere = api.get("/alerts?limit=1", token=jetons["analyst"]).json()["alerts"][0]
-    assert api.get(f"/alerts/{premiere['alert_id']}", token=jetons["client"]).status_code == 404
-    assert api.get(f"/alerts/{premiere['alert_id']}", token=jetons["analyst"]).status_code == 200
+    # La premiere alerte venue pouvait appartenir au client lui-meme : le test
+    # dependait alors de l'ordre des donnees. On cherche celle d'un tiers.
+    compte = api.get("/api/auth/me", token=jetons["client"]).json()["account"]
+    tiers = next(a for a in api.get("/alerts?limit=200", token=jetons["analyst"]).json()["alerts"]
+                 if compte not in (a["nameOrig"], a["nameDest"]))
+    assert api.get(f"/alerts/{tiers['alert_id']}", token=jetons["client"]).status_code == 404
+    assert api.get(f"/alerts/{tiers['alert_id']}", token=jetons["analyst"]).status_code == 200
 
 
 # ── Cycle de vie du jeton ────────────────────────────────────
@@ -306,3 +319,79 @@ def test_echec_de_connexion_trace_avec_motif(api, jetons):
     api.post("/api/auth/login", {"username": "analyst", "password": "MauvaisMotDePasse1"})
     e = _dernieres(api, jetons, "login_echoue")[0]
     assert e["cible"] == "analyst" and "mot de passe" in e["details"]
+
+
+# ── Corrections du diagnostic complet (rapport, section 27) ──
+def test_refresh_refuse_apres_deconnexion(api):
+    """Le jeton de rafraichissement survivait au logout : il donnait de
+    nouveaux acces pendant 24 h."""
+    from conftest import COMPTES
+
+    r = api.post("/api/auth/login", {"username": "analyst", "password": COMPTES["analyst"]})
+    acces, refresh = r.json()["access_token"], r.json()["refresh_token"]
+    assert api.post("/api/auth/logout", token=acces).status_code == 200
+    assert api.post("/api/auth/refresh", {"refresh_token": refresh}).status_code == 401
+
+
+def _dossier_d_un_collegue(api, jetons):
+    """Dossier ouvert, non conteste, assigne a un autre analyste que l'appelant."""
+    moi = api.get("/api/auth/me", token=jetons["analyst"]).json()["analyst_name"]
+    for a in api.get("/alerts?limit=5000", token=jetons["analyst"]).json()["alerts"]:
+        if (a["status"] in ("EN_ATTENTE", "EN_COURS") and a.get("analyst")
+                and a["analyst"] != moi and a.get("client_response") != "contestee"):
+            return a, moi
+    pytest.skip("aucun dossier ouvert assigne a un autre analyste")
+
+
+def test_analyste_ne_prend_pas_le_dossier_d_un_collegue(api, jetons):
+    """Mettre son nom, ou vider le champ puis se l'attribuer : deux chemins qui
+    contournaient la reaffectation, reservee au responsable."""
+    a, moi = _dossier_d_un_collegue(api, jetons)
+    url = f"/alerts/{a['alert_id']}"
+    try:
+        for valeur in (moi, ""):
+            r = api.post(url, {"analyst": valeur}, token=jetons["analyst"], methode="PATCH")
+            assert r.status_code == 403, f"analyst={valeur!r} accepte"
+    finally:
+        api.post(url, {"analyst": a["analyst"]}, token=jetons["responsable"], methode="PATCH")
+
+
+def test_analyste_commente_le_dossier_d_un_collegue(api, jetons):
+    """Le formulaire renvoie l'analyste affiche : ce n'est pas une
+    reaffectation, et le commentaire etait refuse en bloc."""
+    a, _ = _dossier_d_un_collegue(api, jetons)
+    url = f"/alerts/{a['alert_id']}"
+    corps = {"status": a["status"], "analyst": a["analyst"], "comment": "Avis (test)"}
+    try:
+        r = api.post(url, corps, token=jetons["analyst"], methode="PATCH")
+        assert r.status_code == 200 and r.json()["comment"] == "Avis (test)"
+    finally:
+        api.post(url, {"comment": a.get("comment") or ""}, token=jetons["analyst"],
+                 methode="PATCH")
+
+
+def test_valeurs_inconnues_refusees(api, jetons):
+    """Statut ou reponse hors des valeurs connues : 422, rien n'est ecrit."""
+    alerte = api.get("/alerts?limit=1", token=jetons["analyst"]).json()["alerts"][0]
+    r = api.post(f"/alerts/{alerte['alert_id']}", {"status": "XYZ"},
+                 token=jetons["analyst"], methode="PATCH")
+    assert r.status_code == 422
+
+    siennes = api.get("/alerts?limit=50", token=jetons["client"]).json()["alerts"]
+    if not siennes:
+        pytest.skip("aucune alerte pour le client de demonstration")
+    r = api.post(f"/alerts/{siennes[0]['alert_id']}", {"client_response": "peut-etre"},
+                 token=jetons["client"], methode="PATCH")
+    assert r.status_code == 422
+
+
+def test_reponse_client_refusee_sur_un_dossier_clos(api, jetons):
+    """L'espace client masquait les boutons d'un dossier clos ; l'API, elle,
+    acceptait encore la reponse."""
+    siennes = api.get("/alerts?limit=50", token=jetons["client"]).json()["alerts"]
+    closes = [a for a in siennes if a["status"] in ("CONFIRME", "FAUX_POSITIF")]
+    if not closes:
+        pytest.skip("aucun dossier clos pour le client de demonstration")
+    r = api.post(f"/alerts/{closes[0]['alert_id']}", {"client_response": "contestee"},
+                 token=jetons["client"], methode="PATCH")
+    assert r.status_code == 409

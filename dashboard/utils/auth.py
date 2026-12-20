@@ -11,6 +11,7 @@ passe amorces depuis .env, ignore par git : aucun secret dans le depot.
 from __future__ import annotations
 
 import os
+import logging
 import re
 import sys
 import time
@@ -20,6 +21,8 @@ from urllib.parse import quote
 
 import requests
 import streamlit as st
+
+log = logging.getLogger(__name__)
 
 # Meme pattern que utils/data_provider.py : la racine du projet doit etre dans
 # sys.path pour pouvoir importer le package src.
@@ -124,6 +127,10 @@ def current_user() -> dict | None:
 
 def logout(notice: str | None = None) -> None:
     """Detruit la session serveur, nettoie st.session_state et relance la page."""
+    # Les jetons API remis au dashboard survivaient a la deconnexion : seule la
+    # session Streamlit etait detruite, et le jeton de rafraichissement restait
+    # utilisable 24 h. On les revoque cote serveur avant d'oublier.
+    _revoquer_jetons_api()
     sid = st.session_state.get(_K_SID)
     if sid:
         # La deconnexion depuis le dashboard n'etait pas tracee, alors que celle
@@ -143,6 +150,30 @@ def logout(notice: str | None = None) -> None:
 
 
 API_URL = os.getenv("FRAUDSCORE_API_URL", "http://localhost:8010")
+
+
+def _revoquer_jetons_api() -> None:
+    """Deconnexion cote API : jeton d'acces et jetons de rafraichissement du compte.
+
+    Un jeton d'acces expire est d'abord renouvele, faute de quoi l'API refuserait
+    la deconnexion elle-meme. Une API injoignable n'empeche pas de se deconnecter
+    du dashboard : l'echec est seulement trace.
+    """
+    jeton = st.session_state.get(_K_TOKEN, "")
+    for _ in range(2):
+        if not jeton:
+            return
+        try:
+            http = requests.Session()
+            csrf = http.get(f"{API_URL}/api/csrf-token", timeout=5).json()["csrf_token"]
+            r = http.post(f"{API_URL}/api/auth/logout", timeout=5,
+                          headers={"X-CSRF-Token": csrf, "Authorization": f"Bearer {jeton}"})
+        except (requests.RequestException, ValueError, KeyError) as e:
+            log.warning("Deconnexion API impossible : %s", e)
+            return
+        if r.status_code != 401:
+            return
+        jeton = refresh_api_token()
 
 
 def _nettoyer_url_jeton() -> None:

@@ -177,7 +177,9 @@ with tab_users:
     with c1:
         # La liste vient de src/api/authz.py : ecrite a la main, elle etait
         # restee a trois roles, et choisir le compte `responsable` plantait la
-        # page faute de trouver son role dans la liste.
+        # page faute de trouver son role dans la liste. `authz.ROLES` est la
+        # declaration partagee avec l'API ; `ROLE_LABELS` n'est qu'un
+        # dictionnaire d'affichage, et pourrait en diverger.
         roles = list(ROLES)
         actuel = entry["role"] if entry["role"] in roles else roles[0]
         new_role = st.selectbox(

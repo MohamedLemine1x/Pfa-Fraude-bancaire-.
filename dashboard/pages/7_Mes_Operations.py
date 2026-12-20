@@ -1,7 +1,6 @@
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-import pandas as pd
 import streamlit as st
 
 from utils.style import GLOBAL_CSS, sidebar_nav

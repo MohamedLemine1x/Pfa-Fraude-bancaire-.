@@ -78,6 +78,20 @@ def api():
     return Client()
 
 
+def compte_du_registre(role: str, user: str) -> str:
+    """Compte reel portant le jeton API d'une session de test.
+
+    L'API verifie desormais que le compte du jeton existe et reste actif. Les
+    tests nomment l'administrateur `admin`, le registre `mohamed` : le jeton est
+    donc emis au nom du compte initial de ce role.
+    """
+    from src.db.user_store import PROFILS_INITIAUX
+
+    if any(p["username"] == user for p in PROFILS_INITIAUX):
+        return user
+    return next(p["username"] for p in PROFILS_INITIAUX if p["role"] == role)
+
+
 @pytest.fixture
 def session_streamlit():
     """Prepare un st.session_state authentifie pour AppTest."""
@@ -94,7 +108,7 @@ def session_streamlit():
             "auth_last_activity": time.time(),
             "auth_fingerprint": ("127.0.0.1", "streamlit-dashboard"),
             # Le dashboard lit ses donnees via l'API : il lui faut un jeton.
-            "auth_api_token": create_access_token(user, role),
+            "auth_api_token": create_access_token(compte_du_registre(role, user), role),
         }.items():
             at.session_state[cle] = valeur
         return at

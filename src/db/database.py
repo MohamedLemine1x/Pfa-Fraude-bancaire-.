@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,15 @@ from src.notifications import SEPARATEUR
 log = logging.getLogger(__name__)
 
 _DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "alerts.db"
+
+
+def _maintenant() -> str:
+    """Horodatage UTC au format historique de la base (ISO, sans fuseau).
+
+    `datetime.utcnow()` est deprecie ; le format reste celui des lignes deja
+    enregistrees, que pilotage.py relit avec pd.to_datetime.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS alerts (
@@ -86,7 +95,7 @@ class AlertDatabase:
                 log.info("Colonne client_response ajoutee")
 
     def insert_alert(self, alert: dict[str, Any]) -> None:
-        now = datetime.utcnow().isoformat()
+        now = _maintenant()
         alert.setdefault("created_at", now)
         alert.setdefault("updated_at", now)
         alert.setdefault("status", "EN_ATTENTE")
@@ -116,7 +125,7 @@ class AlertDatabase:
     def insert_alerts(self, alerts: list[dict[str, Any]]) -> None:
         if not alerts:
             return
-        now = datetime.utcnow().isoformat()
+        now = _maintenant()
         for a in alerts:
             a.setdefault("created_at", now)
             a.setdefault("updated_at", now)
@@ -171,7 +180,7 @@ class AlertDatabase:
         if not safe:
             return False
 
-        safe["updated_at"] = datetime.utcnow().isoformat()
+        safe["updated_at"] = _maintenant()
         set_clause = ", ".join(f"{k} = ?" for k in safe)
         params = list(safe.values()) + [alert_id]
 
@@ -215,7 +224,7 @@ class AlertDatabase:
             conn.execute(
                 "UPDATE alerts SET analyst = ?, status = ?, updated_at = ? "
                 "WHERE alert_id = ?",
-                (analyste, statut, datetime.utcnow().isoformat(), cible["alert_id"]),
+                (analyste, statut, _maintenant(), cible["alert_id"]),
             )
         return cible["alert_id"]
 
@@ -242,7 +251,7 @@ class AlertDatabase:
         """
         if not username or not cles:
             return 0
-        now = datetime.utcnow().isoformat()
+        now = _maintenant()
         with self._connect() as conn:
             cur = conn.executemany(
                 "INSERT OR IGNORE INTO notification_reads "

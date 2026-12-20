@@ -121,3 +121,23 @@ def test_update_alert_signale_un_refus(monkeypatch, contexte):
 
     monkeypatch.setattr(dp, "_ecriture_csrf", SessionFactice)
     assert dp.update_alert("ALT-1", {"status": "CONFIRME"}) is False
+
+
+# ── Motif d'un refus de l'API ────────────────────────────────
+def test_modifier_alerte_rend_le_motif_du_refus(monkeypatch, contexte):
+    """La page Alertes n'affichait que \"refusee par l'API\", sans dire pourquoi."""
+    motif = "Ce dossier est conteste par son titulaire : sa cloture revient au responsable."
+
+    class SessionFactice:
+        def patch(self, url, json, headers, timeout):
+            return _Reponse(403, {"detail": motif})
+
+    monkeypatch.setattr(dp, "_ecriture_csrf", SessionFactice)
+    assert dp.modifier_alerte("ALT-1", {"status": "CONFIRME"}) == (False, motif)
+
+
+def test_motif_d_une_erreur_de_validation():
+    """Un 422 porte une liste d'erreurs : elle devient une phrase lisible."""
+    r = _Reponse(422, {"detail": [{"msg": "Value error, statut inconnu : 'XYZ'"}]})
+    assert "statut inconnu" in dp._motif_refus(r)
+    assert dp._motif_refus(_Reponse(500)) == "code 500"

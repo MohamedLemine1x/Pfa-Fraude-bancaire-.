@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import joblib
-import pandas as pd
 
 from .loader import load_raw_data, clean_data
 from .features import (

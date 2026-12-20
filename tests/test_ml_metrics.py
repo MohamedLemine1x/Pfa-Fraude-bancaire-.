@@ -18,6 +18,8 @@ from utils import ml_metrics as M
 
 
 def test_execution_de_production_est_unique_et_non_fuitee():
+    if M.execution_production() is None:
+        pytest.skip("models/best_model.json absent")
     prod = [e for e in M.toutes_executions() if e.production]
     assert len(prod) == 1
     assert not prod[0].fuite
@@ -43,6 +45,10 @@ def test_la_production_n_atteint_pas_des_metriques_parfaites():
 
 def test_tableau_contient_une_ligne_par_execution():
     executions = M.toutes_executions()
+    if not executions:
+        # Sans artefact (clone neuf, integration continue), le tableau est vide
+        # et n'a pas de colonnes : rien a verifier.
+        pytest.skip("aucun artefact dans models/")
     df = M.tableau(executions)
     assert len(df) == len(executions)
     for libelle in M.LIBELLES_METRIQUES.values():
