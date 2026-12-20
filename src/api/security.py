@@ -26,7 +26,7 @@ from pathlib import Path
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -176,6 +176,10 @@ def _create_token(data: dict, secret: str, expires_delta: timedelta) -> str:
         "iat": now,
         "exp": now + expires_delta,
         "jti": secrets.token_urlsafe(16),
+        # `iat` est arrondi a la seconde : un jeton emis juste apres une
+        # deconnexion, dans la meme seconde, aurait ete refuse a tort par la
+        # revocation par compte. `emis` garde la precision necessaire.
+        "emis": time.time(),
     })
     return jwt.encode(payload, secret, algorithm=ALGORITHM)
 
@@ -209,7 +213,7 @@ def decode_access_token(token: str) -> dict:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid token: {e}",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from e
 
 
 def decode_refresh_token(token: str) -> dict:
@@ -221,12 +225,22 @@ def decode_refresh_token(token: str) -> dict:
         # declarative : un jeton deja echange reste rejouable.
         if is_token_revoked(payload.get("jti", "")):
             raise JWTError("Token has been revoked")
+        # Revocation par compte : deconnexion, desactivation, changement de role
+        # ou de mot de passe. Sans elle, un jeton de rafraichissement survivait
+        # a la deconnexion et permettait d'obtenir de nouveaux acces pendant 24 h.
+        emis = payload.get("emis", payload.get("iat", 0))
+        if emis < _secu.revocation_compte(payload.get("sub", ""))[0]:
+            raise JWTError("Session closed")
+        # Un compte desactive ou supprime ne renouvelle plus rien.
+        compte = _USERS.get(payload.get("sub", ""))
+        if not compte or not compte.get("active"):
+            raise JWTError("Account unknown or disabled")
         return payload
     except JWTError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid refresh token: {e}",
-        )
+        ) from e
 
 
 # Token revocation store (in production: Redis or DB)
@@ -241,6 +255,15 @@ def revoke_token(jti: str, expire_le: float | None = None) -> None:
 
 def is_token_revoked(jti: str) -> bool:
     return bool(jti) and _secu.is_revoked(jti)
+
+
+def revoquer_rafraichissements(user_id: str) -> None:
+    """Revoque tous les jetons de rafraichissement deja emis pour ce compte.
+
+    Appele a la deconnexion. Les autres jetons d'acces du compte restent
+    valables au plus 15 minutes ; celui qui est presente est revoque a part.
+    """
+    _secu.revoquer_compte(user_id, time.time())
 
 
 # ═══════════════════════════════════════════════════════════
@@ -725,16 +748,37 @@ _users = UserStore(hacher=hash_password)
 _USERS = RegistreUtilisateurs(_users)
 
 
+def _fermer_acces(username: str) -> None:
+    """Ferme les sessions du compte et revoque tous ses jetons, acces compris.
+
+    Appele a chaque changement de role, d'etat ou de mot de passe : sans cela,
+    un compte desactive gardait ses jetons, et un role retire restait affiche
+    dans le dashboard jusqu'a la fin de la session. L'utilisateur doit se
+    reconnecter.
+    """
+    _secu.revoquer_compte(username, time.time(), acces=True)
+    destroy_sessions_of(username)
+
+
 def set_user_role(username: str, role: str) -> bool:
-    return _users.set_role(username, role)
+    ok = _users.set_role(username, role)
+    if ok:
+        _fermer_acces(username)
+    return ok
 
 
 def set_user_active(username: str, actif: bool) -> bool:
-    return _users.set_active(username, actif)
+    ok = _users.set_active(username, actif)
+    if ok and not actif:
+        _fermer_acces(username)
+    return ok
 
 
 def set_user_password(username: str, mot_de_passe: str) -> bool:
-    return _users.set_password_hash(username, hash_password(mot_de_passe))
+    ok = _users.set_password_hash(username, hash_password(mot_de_passe))
+    if ok:
+        _fermer_acces(username)
+    return ok
 
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -760,48 +804,26 @@ async def get_current_user(
             detail="Token has been revoked",
         )
 
-    return UserInfo(**compte_du_jeton(payload))
-
-
-def compte_du_jeton(payload: dict) -> dict:
-    """Confronte un jeton valide au registre, et rend le compte a jour.
-
-    Le role etait lu dans le jeton, donc fige a son emission. Un compte
-    desactive, retrograde ou dont le mot de passe venait d'etre change gardait
-    ses droits jusqu'a l'echeance du jeton — quinze minutes. Verifie en service
-    avant correction : un compte desactive obtenait encore 200 sur /alerts, et
-    un responsable retrograde en client lisait toujours les 296 alertes
-    nominatives.
-
-    Trois controles, dans cet ordre : le compte existe, il est actif, et le
-    jeton est posterieur a la derniere invalidation. Le role rendu est celui du
-    registre, non celui du jeton : une rétrogradation s'applique a la requete
-    suivante sans attendre une reconnexion.
-    """
-    user_id = payload["sub"]
-    compte = _USERS.get(user_id)
-
+    # Le jeton prouve une identite, pas un droit : le role et l'etat du compte
+    # viennent du registre. Un compte desactive gardait jusqu'ici son acces
+    # tant que son jeton n'avait pas expire, et un role retire restait actif.
+    compte = _USERS.get(payload["sub"])
     if not compte or not compte.get("active"):
-        audit("jeton_refuse", acteur=user_id,
-              details={"motif": "compte inconnu ou desactive"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Account is no longer active",
+            detail="Account unknown or disabled",
+            headers={"WWW-Authenticate": "Bearer"},
         )
-
-    seuil = compte.get("jetons_invalides_avant") or 0
-    emis_a = payload.get("iat", 0)
-    if isinstance(emis_a, datetime):
-        emis_a = emis_a.timestamp()
-    if seuil and emis_a and emis_a < seuil:
-        audit("jeton_refuse", acteur=user_id,
-              details={"motif": "jeton anterieur a une modification du compte"})
+    # Desactivation, changement de role ou de mot de passe : les jetons emis
+    # avant sont refuses, sans quoi une reactivation les aurait fait revivre.
+    if payload.get("emis", payload.get("iat", 0)) < _secu.revocation_compte(payload["sub"])[1]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token predates an account change. Sign in again.",
+            detail="Session closed",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
-    return {"user_id": user_id, "role": compte["role"]}
+    return UserInfo(user_id=payload["sub"], role=compte["role"])
 
 
 # ═══════════════════════════════════════════════════════════

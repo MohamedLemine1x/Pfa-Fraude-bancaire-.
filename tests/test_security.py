@@ -1,6 +1,5 @@
 """Primitives de securite : hachage, jetons, sessions, verrouillage, sanitisation."""
 
-import time
 
 import pytest
 
@@ -58,7 +57,8 @@ def test_jeton_revoque_rejete():
 
 def test_refresh_revoque_rejete():
     """Sans ce controle, la rotation du refresh token est purement declarative."""
-    token = sec.create_refresh_token("admin")
+    # Un compte du registre : celui d'un compte inconnu est refuse d'emblee.
+    token = sec.create_refresh_token("analyst")
     sec.revoke_token(sec.decode_refresh_token(token)["jti"])
     with pytest.raises(Exception):
         sec.decode_refresh_token(token)
@@ -185,35 +185,82 @@ def test_renouvellement_refuse_a_un_compte_inconnu(api):
     assert r.status_code == 401, r.text
 
 
-def test_le_renouvellement_verifie_l_activite_du_compte(monkeypatch):
-    """Desactiver un compte n'avait d'effet que sur ses sessions ouvertes ; son
-    jeton de rafraichissement restait exploitable vingt-quatre heures.
+# ── Fin de session : deconnexion, desactivation, role ────────
+@pytest.fixture
+def compte_temporaire():
+    """Compte jetable : les revocations testees ici ne touchent aucun compte reel."""
+    import secrets
 
-    Ce test lisait le texte source a la recherche du controle. Il echouait des
-    que celui-ci etait deplace — ce qui est arrive quand les trois verifications
-    ont ete regroupees dans `compte_du_jeton` (section 32) — alors meme que la
-    protection s'etait renforcee. Il eprouve desormais le comportement : le
-    renouvellement est rejoue contre l'application, sur un registre factice.
-    """
-    from fastapi.testclient import TestClient
+    nom = f"test_tmp_{secrets.token_hex(4)}"
+    sec._users.create(nom, "empreinte-factice", "analyst", analyst_name="T.Test")
+    yield nom
+    sec._users.delete(nom)
 
-    import src.api.security as sec
-    from src.api.main import app
-    from tests.test_durcissement_jetons import RegistreFactice, _compte
 
-    faux = RegistreFactice({"essai": _compte()})
-    monkeypatch.setattr(sec, "_USERS", faux)
+def _appelant(jeton):
+    """get_current_user, tel que FastAPI l'appelle pour un jeton Bearer."""
+    import asyncio
 
-    client = TestClient(app, base_url="http://127.0.0.1")
-    jeton = sec.create_refresh_token("essai")
-    entetes = {"X-CSRF-Token": client.get("/api/csrf-token").json()["csrf_token"]}
+    from fastapi.security import HTTPAuthorizationCredentials
 
-    r = client.post("/api/auth/refresh", json={"refresh_token": jeton}, headers=entetes)
-    assert r.status_code == 200, r.text
+    cred = HTTPAuthorizationCredentials(scheme="Bearer", credentials=jeton)
+    return asyncio.run(sec.get_current_user(request=None, credentials=cred))
 
-    faux.comptes["essai"]["active"] = False
-    jeton = sec.create_refresh_token("essai")
-    entetes = {"X-CSRF-Token": client.get("/api/csrf-token").json()["csrf_token"]}
-    r = client.post("/api/auth/refresh", json={"refresh_token": jeton}, headers=entetes)
-    assert r.status_code == 401, (
-        f"un compte desactive a renouvele son jeton : {r.status_code}")
+
+def _refuse(appel):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as e:
+        appel()
+    return e.value.status_code
+
+
+def test_refresh_refuse_apres_deconnexion_du_compte(compte_temporaire):
+    """Le jeton de rafraichissement survivait a la deconnexion : il permettait
+    d'obtenir de nouveaux acces pendant 24 h."""
+    acces = sec.create_access_token(compte_temporaire, "analyst")
+    refresh = sec.create_refresh_token(compte_temporaire)
+    sec.decode_refresh_token(refresh)
+
+    sec.revoquer_rafraichissements(compte_temporaire)
+
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+    # Un jeton emis juste apres, dans la meme seconde, reste valable.
+    sec.decode_refresh_token(sec.create_refresh_token(compte_temporaire))
+    # Les jetons d'acces d'autres sessions expirent d'eux-memes (15 min).
+    assert _appelant(acces).user_id == compte_temporaire
+
+
+def test_compte_desactive_perd_l_acces(compte_temporaire):
+    """Un compte desactive gardait son acces tant que son jeton n'avait pas expire."""
+    acces = sec.create_access_token(compte_temporaire, "analyst")
+    refresh = sec.create_refresh_token(compte_temporaire)
+    assert _appelant(acces).user_id == compte_temporaire
+
+    sec.set_user_active(compte_temporaire, False)
+    assert _refuse(lambda: _appelant(acces)) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+
+    # Reactive, il doit se reconnecter : ses anciens jetons ne revivent pas.
+    sec.set_user_active(compte_temporaire, True)
+    assert _refuse(lambda: _appelant(acces)) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(refresh)) == 401
+    assert _appelant(sec.create_access_token(compte_temporaire, "analyst")).role == "analyst"
+
+
+def test_le_role_vient_du_registre_et_non_du_jeton(compte_temporaire):
+    """Le role inscrit dans le jeton ne fait pas foi : un role retire restait actif."""
+    assert _appelant(sec.create_access_token(compte_temporaire, "admin")).role == "analyst"
+
+    ancien = sec.create_access_token(compte_temporaire, "analyst")
+    sec.set_user_role(compte_temporaire, "client")
+    assert _refuse(lambda: _appelant(ancien)) == 401
+    assert _appelant(sec.create_access_token(compte_temporaire, "client")).role == "client"
+
+
+def test_jeton_d_un_compte_inconnu_refuse():
+    """Une signature valide pour un compte absent du registre (supprime, ou nom
+    invente) ne donne aucun acces, et aucun rafraichissement."""
+    assert _refuse(lambda: _appelant(sec.create_access_token("compte_inexistant", "admin"))) == 401
+    assert _refuse(lambda: sec.decode_refresh_token(
+        sec.create_refresh_token("compte_inexistant"))) == 401

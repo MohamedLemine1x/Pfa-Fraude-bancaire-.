@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from src.api.authz import STATUTS_CLOS, STATUTS_OUVERTS
+
+# Reponses possibles du client ; la chaine vide retire une reponse donnee.
+REPONSES_CLIENT = ("contestee", "reconnue", "")
 
 
 class TransactionInput(BaseModel):
@@ -61,6 +66,23 @@ class AlertUpdate(BaseModel):
     comment: Optional[str] = None
     # Reponse du client sur une alerte le concernant (section 12.6).
     client_response: Optional[str] = None
+
+    # Sans ces controles, n'importe quelle chaine etait enregistree : un statut
+    # inconnu faisait ensuite tomber le formulaire de la page Alertes, qui
+    # cherche le statut dans la liste des quatre statuts connus.
+    @field_validator("status")
+    @classmethod
+    def _statut_connu(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in STATUTS_OUVERTS + STATUTS_CLOS:
+            raise ValueError(f"statut inconnu : {v!r}")
+        return v
+
+    @field_validator("client_response")
+    @classmethod
+    def _reponse_connue(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in REPONSES_CLIENT:
+            raise ValueError(f"reponse du client inconnue : {v!r}")
+        return v
 
 
 class ResetDemandeRequest(BaseModel):

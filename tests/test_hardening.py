@@ -186,7 +186,6 @@ def test_purge_rescelle_et_consigne(tmp_path):
 # ── 7. Registre d'utilisateurs persiste, sans secret dans le code ────
 def test_aucun_mot_de_passe_dans_le_code():
     """Le depot ne doit plus contenir d'identifiant en clair."""
-    import pathlib
 
     from conftest import COMPTES, ROOT
 
@@ -286,9 +285,38 @@ def test_un_artefact_de_modele_n_est_lu_que_par_un_module(artefact):
     # `src/train_pipeline.py` les ecrit : c'est leur producteur, pas un lecteur.
     attendu = ["dashboard/utils/ml_metrics.py", "src/train_pipeline.py"]
     lecteurs = sorted(
-        str(f.relative_to(ROOT))
+        # as_posix : sous Windows, relative_to rend des barres inverses.
+        f.relative_to(ROOT).as_posix()
         for d in ("src", "dashboard")
         for f in (ROOT / d).rglob("*.py")
         if artefact in f.read_text(encoding="utf-8")
     )
     assert lecteurs == attendu, f"{artefact} cite par {lecteurs}"
+
+
+# ── Valeurs admises par l'API ────────────────────────────────
+@pytest.mark.parametrize("champ,valeur", [("status", "XYZ"), ("client_response", "peut-etre")])
+def test_valeur_inconnue_refusee_par_le_schema(champ, valeur):
+    """N'importe quelle chaine etait enregistree ; un statut inconnu faisait
+    ensuite tomber le formulaire de la page Alertes."""
+    from pydantic import ValidationError
+
+    from src.api.schemas import AlertUpdate
+
+    with pytest.raises(ValidationError):
+        AlertUpdate(**{champ: valeur})
+
+
+def test_valeurs_connues_acceptees_par_le_schema():
+    from src.api.schemas import AlertUpdate
+
+    assert AlertUpdate(status="FAUX_POSITIF", client_response="").client_response == ""
+    assert AlertUpdate(client_response="contestee").status is None
+
+
+def test_format_des_journaux_ecrit_par_toute_console():
+    """« │ » n'existe pas en cp1252 : chaque ligne de journal du dashboard etait
+    perdue sous Windows sur une erreur d'encodage."""
+    from src.logging_config import LOG_FORMAT
+
+    LOG_FORMAT.encode("cp1252")

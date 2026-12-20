@@ -1,18 +1,22 @@
 """Durcissement issu de l'audit de securite (rapport, section 32).
 
-Cinq defauts avaient ete constates en service, chacun reproduit ici avant d'etre
-corrige :
+Quatre defauts constates en service, chacun reproduit ici avant d'etre corrige :
 
-1. Un jeton d'acces restait pleinement valable apres la desactivation du compte,
-   sa retrogradation ou le changement de son mot de passe — quinze minutes
-   durant.
-2. Un mot de passe de plus de 72 octets faisait repondre 500 a
+1. Un mot de passe de plus de 72 octets faisait repondre 500 a
    `/api/auth/login`, sans authentification prealable.
-3. La connexion revelait l'existence d'un compte par son temps de reponse :
+2. La connexion revelait l'existence d'un compte par son temps de reponse :
    4 ms pour un compte inconnu, 172 ms pour un compte connu.
-4. Le double-submit CSRF acceptait n'importe quelle valeur presentee des deux
+3. Le double-submit CSRF acceptait n'importe quelle valeur presentee des deux
    cotes a la fois.
-5. Le registre de limitation de debit n'etait jamais purge.
+4. Le registre de limitation de debit n'etait jamais purge.
+
+Un cinquieme defaut — le jeton d'acces survivant a la desactivation du compte ou
+a sa retrogradation — a ete trouve au cours du meme audit, mais corrige en
+parallele par le second contributeur (section 27.2) avec un mecanisme plus
+complet : revocation par compte, avec un seuil distinct pour les jetons d'acces
+et pour ceux de rafraichissement. Les tests de ce mecanisme sont dans
+`test_security.py` ; seuls restent ici les deux controles de bout en bout, qui
+l'eprouvent sur un registre substitue plutot que sur un compte reel.
 
 Les tests travaillent sur un registre factice : aucun compte reel n'est modifie.
 """
@@ -61,85 +65,6 @@ def _jeton(role="analyst", emis_il_y_a=0.0):
     """Charge utile d'un jeton d'acces, telle que `_create_token` la produit."""
     return {"sub": "essai", "role": role, "type": "access",
             "iat": time.time() - emis_il_y_a, "jti": "j1"}
-
-
-# ══ 1. Le jeton est reconfronte au registre ══════════════════
-
-def test_un_jeton_valide_rend_le_compte(registre):
-    assert sec.compte_du_jeton(_jeton()) == {"user_id": "essai", "role": "analyst"}
-
-
-def test_un_compte_inconnu_est_refuse(registre):
-    registre.comptes.clear()
-    with pytest.raises(sec.HTTPException) as e:
-        sec.compte_du_jeton(_jeton())
-    assert e.value.status_code == 401
-
-
-def test_un_compte_desactive_est_refuse(registre):
-    """Le defaut le plus grave : `set_user_active(False)` fermait les sessions du
-    dashboard mais n'atteignait pas le jeton d'acces de l'API."""
-    registre.comptes["essai"]["active"] = False
-    with pytest.raises(sec.HTTPException) as e:
-        sec.compte_du_jeton(_jeton())
-    assert e.value.status_code == 401
-    assert "active" in e.value.detail
-
-
-def test_le_role_vient_du_registre_pas_du_jeton(registre):
-    """Un responsable retrograde en client gardait, jeton en main, la lecture des
-    296 alertes nominatives. Le role rendu est celui du registre."""
-    registre.comptes["essai"]["role"] = "client"
-    assert sec.compte_du_jeton(_jeton(role="responsable"))["role"] == "client"
-
-
-def test_un_jeton_anterieur_a_une_modification_est_refuse(registre):
-    registre.comptes["essai"]["jetons_invalides_avant"] = time.time()
-    with pytest.raises(sec.HTTPException) as e:
-        sec.compte_du_jeton(_jeton(emis_il_y_a=60))
-    assert e.value.status_code == 401
-    assert "predates" in e.value.detail
-
-
-def test_un_jeton_posterieur_a_la_modification_passe(registre):
-    """L'invalidation ne doit pas atteindre les jetons emis apres : sinon un
-    changement de mot de passe deconnecterait aussi celui qui vient de le
-    changer."""
-    registre.comptes["essai"]["jetons_invalides_avant"] = time.time() - 60
-    assert sec.compte_du_jeton(_jeton())["role"] == "analyst"
-
-
-@pytest.mark.parametrize("operation", ["set_role", "set_active", "set_password_hash"])
-def test_chaque_modification_invalide_les_jetons(tmp_path, operation):
-    """Les trois operations qui changent ce qu'un jeton atteste doivent poser
-    l'horodatage, sans quoi le controle precedent ne se declenche jamais."""
-    from src.db.user_store import UserStore
-
-    store = UserStore(tmp_path / "u.db", hacher=lambda m: f"h:{m}")
-    avant = store.get("analyst")["jetons_invalides_avant"]
-    valeur = {"set_role": "client", "set_active": False,
-              "set_password_hash": "h:neuf"}[operation]
-    getattr(store, operation)("analyst", valeur)
-    assert store.get("analyst")["jetons_invalides_avant"] > avant
-
-
-def test_la_colonne_est_ajoutee_a_une_base_existante(tmp_path):
-    """Migration : les bases deja en service n'ont pas la colonne."""
-    import sqlite3
-
-    chemin = tmp_path / "ancienne.db"
-    with sqlite3.connect(chemin) as conn:
-        conn.execute("CREATE TABLE users (username TEXT PRIMARY KEY, "
-                     "password_hash TEXT NOT NULL, role TEXT NOT NULL, "
-                     "account TEXT, analyst_name TEXT, active INTEGER, "
-                     "created_at REAL, updated_at REAL)")
-        conn.execute("INSERT INTO users VALUES ('ancien', 'h', 'analyst', "
-                     "'', '', 1, 0, 0)")
-
-    from src.db.user_store import UserStore
-
-    store = UserStore(chemin, hacher=lambda m: f"h:{m}")
-    assert store.get("ancien")["jetons_invalides_avant"] == 0
 
 
 # ══ 2. Longueur du mot de passe ══════════════════════════════

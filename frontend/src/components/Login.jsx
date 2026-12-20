@@ -1,9 +1,26 @@
 import { useState } from "react";
 import Logo from "./Logo";
-import { useAuth } from "../auth/AuthContext";
+import { useAuth } from "../auth/useAuth";
 import ResetMotDePasse from "./ResetMotDePasse";
 import ChampMotDePasse from "./ChampMotDePasse";
 import "./Login.css";
+
+// Message affiche selon le code de reponse. Le texte brut de l'API etait
+// affiche tel quel : en anglais (« Invalid credentials »), et « [object Object] »
+// lorsque l'API rejetait la saisie (liste d'erreurs de validation, code 422).
+function messageErreur(err) {
+    if (err.status === 401 || err.status === 422) {
+        return "Identifiant ou mot de passe incorrect.";
+    }
+    if (err.status === 429) {
+        const delai = String(err.message || "").match(/\d+/);
+        return delai
+            ? `Trop de tentatives : compte verrouille. Reessayez dans ${delai[0]} s.`
+            : "Trop de tentatives. Reessayez dans quelques minutes.";
+    }
+    if (!err.status) return "Serveur injoignable. Verifiez que l'API est demarree.";
+    return "Connexion impossible pour le moment. Reessayez.";
+}
 
 export default function Login() {
     const { signIn, loading } = useAuth();
@@ -18,8 +35,7 @@ export default function Login() {
         try {
             await signIn(username, password);
         } catch (err) {
-            // 429 = verrouillage anti-force brute, le message porte le delai.
-            setError(err.message || "Identifiants incorrects.");
+            setError(messageErreur(err));
         }
     }
 

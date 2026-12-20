@@ -38,6 +38,9 @@ PAGES = {
     "fig-graphe":        ("analyst", "/Graphe",       1160),
     "fig-assistant":     ("analyst", "/Assistant",    1000),
     "fig-espace-client": ("client",  "/Mes_Alertes",  1100),
+    "fig-pilotage":      ("responsable", "/Pilotage", 1180),
+    "fig-accueil-admin": ("mohamed", "/",             1100),
+    "fig-ia-metrics":    ("analyst", "/IA_Metrics",   1100),
 }
 
 
