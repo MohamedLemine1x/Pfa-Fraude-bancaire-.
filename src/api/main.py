@@ -344,6 +344,11 @@ app.add_middleware(
     # "::1" : la boucle locale IPv6. `localhost` se resolvant d'abord en ::1,
     # une API lancee avec --host :: recevait un Host "[::1]" refuse en 400.
     allowed_hosts=["localhost", "127.0.0.1", "::1", "*.fraudscore.local"],
+    # Une adresse IPv6 litterale ne peut pas etre autorisee ici :
+    # TrustedHostMiddleware coupe l'en-tete Host au premier « : », de sorte
+    # que « [::1]:8010 » devient « [ ». Aucune entree ne correspond, et la
+    # reponse est 400. L'API doit donc etre jointe par son nom
+    # (http://localhost:8010), jamais par http://[::1]:8010.
 )
 
 # Redirection HTTPS, desactivee par defaut : en local le serveur est en clair.
