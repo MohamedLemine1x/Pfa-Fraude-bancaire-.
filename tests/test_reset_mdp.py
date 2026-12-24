@@ -19,14 +19,14 @@ class RegistreFactice:
 
     def __init__(self, comptes: dict) -> None:
         self.comptes = comptes
-        self.empreintes: dict[str, str] = {}
 
     def get(self, username):
         return self.comptes.get(username)
 
-    def set_password_hash(self, username, empreinte):
-        self.empreintes[username] = empreinte
-        return True
+    # Volontairement aucune methode d'ecriture : `RegistreUtilisateurs` n'en a
+    # pas non plus. Le double en portait une, et c'est ce qui a laisse passer
+    # la panne — le service ecrivait dans le registre, ce que la vraie facade
+    # refuse. L'ecriture passe desormais par `enregistrer`.
 
 
 @pytest.fixture
@@ -40,11 +40,19 @@ def service():
         "mohamed": {"role": "admin", "active": True},
     })
     fermees = []
+    ecrits = {}
+
+    def enregistrer(username, mot_de_passe):
+        if username not in registre.comptes:
+            return False
+        ecrits[username] = mot_de_passe
+        return True
+
     s = R.ServiceReinitialisation(
-        registre, hacher=lambda m: f"hache:{m}",
+        registre, enregistrer=enregistrer,
         fermer_sessions=lambda u: fermees.append(u) or 1,
     )
-    s.registre, s.fermees = registre, fermees
+    s.registre, s.fermees, s.ecrits = registre, fermees, ecrits
     return s
 
 
@@ -119,7 +127,7 @@ def test_le_bon_code_change_le_mot_de_passe(service):
     code = service.demander("client").code
     r = service.confirmer("client", code, BON_MDP)
     assert r.accepte
-    assert service.registre.empreintes["client"] == f"hache:{BON_MDP}"
+    assert service.ecrits["client"] == BON_MDP
 
 
 def test_les_sessions_sont_fermees_apres_le_changement(service):
@@ -178,7 +186,7 @@ def test_un_compte_devenu_ineligible_est_refuse_a_la_confirmation(service):
     service.registre.comptes["client"]["active"] = False
     r = service.confirmer("client", code, BON_MDP)
     assert not r.accepte and "ineligible" in r.motif
-    assert "client" not in service.registre.empreintes
+    assert "client" not in service.ecrits
 
 
 def test_le_code_tolere_les_espaces_autour(service):
@@ -323,6 +331,17 @@ def test_les_refus_de_reset_ne_verrouillent_pas_la_connexion(api, ip_propre):
 
     r = api.post("/api/auth/login",
                  {"username": "client", "password": COMPTES["client"]})
+    # 429 est le defaut que ce test surveille ; 401 en est un autre, sans
+    # rapport, et le confondre avec celui-ci ferait chercher au mauvais
+    # endroit. Le message les distingue donc, comme pour `test_comptes_par_defaut`.
+    if r.status_code == 401:
+        pytest.fail(
+            "le mot de passe du compte `client` ne correspond plus a "
+            "FRAUDSCORE_PWD_CLIENT : une reinitialisation par code a abouti sans "
+            "que .env soit mis a jour (rapport, sections 29.4 et 35.6). Remettre "
+            "le mot de passe de `client` a la valeur de .env depuis l'ecran "
+            "Supervision, ou reporter dans .env celui qui a ete choisi."
+        )
     assert r.status_code == 200, (
         f"la connexion est verrouillee par des refus de reinitialisation : {r.text}"
     )
@@ -336,3 +355,59 @@ def test_la_demande_est_tracee_avec_son_motif(api, ip_propre):
     api.post("/api/auth/reset/request", {"username": "analyst"})
     entrees = sec.audit_entries(limit=20, action="reset_demande")
     assert any(e["acteur"] == "analyst" for e in entrees)
+
+
+# ── Le cablage reel, et non un double ───────────────────────
+#
+# Tous les tests ci-dessus passent par `RegistreFactice`. Celui-ci portait une
+# methode `set_password_hash` que la vraie facade `RegistreUtilisateurs` n'a
+# pas : le service ecrivait donc dans le registre en test, et levait
+# `AttributeError` en service. La confirmation repondait 500, la connexion etait
+# reinitialisee, et le front affichait « Le serveur ne repond pas ».
+#
+# Le chemin fautif etait le seul jamais eprouve de bout en bout : les tests HTTP
+# s'arretaient volontairement avant une confirmation reussie, pour ne pas
+# changer le mot de passe du compte `client`. Un compte jetable leve cette
+# reserve.
+
+def test_la_facade_du_registre_n_a_aucune_methode_d_ecriture():
+    """Garde-fou : si une ecriture y etait ajoutee, le service pourrait de
+    nouveau s'en servir et contourner le hachage, la trace et la fermeture des
+    sessions que `security.set_user_password` assure."""
+    from src.db.user_store import RegistreUtilisateurs
+
+    publiques = {m for m in dir(RegistreUtilisateurs) if not m.startswith("_")}
+    assert publiques == {"get", "items", "keys", "values"}, publiques
+
+
+def test_le_service_de_lapi_ecrit_sans_toucher_au_registre():
+    """Le service reellement instancie par l'API doit aboutir sur un compte
+    client jetable : c'est le cas qui repondait 500."""
+    import secrets
+
+    from src.api import main as m
+    from src.api import security as sec
+
+    nom = f"test_reset_{secrets.token_hex(4)}"
+    sec._users.create(nom, "empreinte-factice", "client", account="C000000000")
+    try:
+        demande = m._reset.demander(nom)
+        assert demande.accepte and demande.code, demande.motif
+
+        nouveau = "MotDePasseJetable99"
+        resultat = m._reset.confirmer(nom, demande.code, nouveau)
+        assert resultat.accepte, resultat.motif
+
+        # L'empreinte stockee doit correspondre au mot de passe choisi.
+        assert sec.verify_password(nouveau, sec._USERS.get(nom)["password_hash"])
+    finally:
+        sec._users.delete(nom)
+
+
+def test_un_compte_disparu_entre_les_deux_etapes_ne_consomme_pas_le_code(service):
+    """`enregistrer` peut echouer si le compte est supprime apres la demande :
+    le refus doit etre propre, pas une exception."""
+    demande = service.demander("client")
+    del service.registre.comptes["client"]
+    resultat = service.confirmer("client", demande.code, BON_MDP)
+    assert not resultat.accepte

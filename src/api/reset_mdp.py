@@ -12,9 +12,11 @@ confort : le canal de remise est la seule piece manquante, tout le reste de la
 procedure (duree de vie, nombre d'essais, usage unique, non-enumeration) est
 celui qu'on garderait en production.
 
-Le module ne connait ni FastAPI ni la base : le registre et la fonction de
-hachage lui sont passes. Il se verifie donc sans lancer le serveur et sans
-toucher a un compte reel.
+Le module ne connait ni FastAPI ni la base : le registre, lu seulement, et la
+fonction d'enregistrement du mot de passe lui sont passes. Il se verifie donc
+sans lancer le serveur et sans toucher a un compte reel — a ceci pres qu'un
+double trop complaisant a longtemps masque que l'ecriture ne fonctionnait pas
+du tout (rapport, section 35).
 """
 
 from __future__ import annotations
@@ -106,10 +108,19 @@ class ServiceReinitialisation:
     le redemarrage les annule tous, ce qui est le comportement souhaitable.
     """
 
-    def __init__(self, registre, hacher: Callable[[str], str],
+    def __init__(self, registre, enregistrer: Callable[[str, str], bool],
                  fermer_sessions: Callable[[str], int] | None = None) -> None:
+        """`registre` est lu seulement ; l'ecriture passe par `enregistrer`.
+
+        Le service recevait auparavant une fonction de hachage et ecrivait
+        lui-meme dans le registre. Or `RegistreUtilisateurs` est une facade en
+        **lecture seule** : les modifications passent par les fonctions dediees
+        de `security.py`, pour etre hachees, tracees et accompagnees de la
+        fermeture des sessions. L'appel `registre.set_password_hash(...)`
+        levait donc `AttributeError`, et la confirmation repondait 500.
+        """
         self._registre = registre
-        self._hacher = hacher
+        self._enregistrer = enregistrer
         self._fermer_sessions = fermer_sessions or (lambda _u: 0)
         self._demandes: dict[str, Demande] = {}
 
@@ -191,7 +202,11 @@ class ServiceReinitialisation:
             del self._demandes[username]
             return Resultat(False, "compte devenu ineligible")
 
-        self._registre.set_password_hash(username, self._hacher(nouveau_mdp))
+        if not self._enregistrer(username, nouveau_mdp):
+            # Le compte a disparu entre les deux controles : on ne consomme pas
+            # le code, rien n'ayant ete ecrit.
+            return Resultat(False, "enregistrement impossible")
+
         del self._demandes[username]
         fermees = self._fermer_sessions(username)
         return Resultat(True, f"mot de passe change, {fermees} session(s) fermee(s)")

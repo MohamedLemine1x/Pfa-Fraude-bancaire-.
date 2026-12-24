@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 34.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 35.
 
 | Point | Section |
 |---|---|
@@ -44,6 +44,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 34.
 | « Failed to fetch » : `localhost` résolu en IPv6 alors que l'API n'écoutait qu'en IPv4 ; le front suit l'hôte de la page | 32 |
 | Contrat de communication front ↔ API testé : adresse appelée, origines, en-têtes, chemins, préflight CORS, double-submit | 33 |
 | Audit de sécurité : 500 sur mot de passe long, énumération par chronométrage, CSRF forgeable, purge du débit | 34 |
+| Confirmation de réinitialisation en 500 : le service écrivait dans une façade en lecture seule ; double de test plus complaisant que l'objet réel | 35 |
 
 ---
 

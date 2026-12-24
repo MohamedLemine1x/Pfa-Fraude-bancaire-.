@@ -44,6 +44,7 @@
 32. [« Failed to fetch » : IPv6 et résolution de `localhost`](#32--failed-to-fetch--ipv6-et-résolution-de-localhost)
 33. [Test du contrat de communication front ↔ API](#33-test-du-contrat-de-communication-front--api)
 34. [Audit des mécanismes de sécurité : cinq défauts, quatre corrigés ici](#34-audit-des-mécanismes-de-sécurité--cinq-défauts-quatre-corrigés-ici)
+35. [La confirmation de réinitialisation n'avait jamais abouti](#35-la-confirmation-de-réinitialisation-navait-jamais-abouti)
 
 ---
 
@@ -3740,19 +3741,22 @@ qu'après cinq refus de réinitialisation, la connexion du compte répond toujou
 ### 30.6 Architecture et vérification
 
 Le cœur vit dans `src/api/reset_mdp.py`, qui ne connaît ni FastAPI ni la base : le
-registre et la fonction de hachage lui sont passés. Il se vérifie donc **sans serveur et
-sans toucher à un compte réel** — c'est ce qui permet de tester le plafond d'essais et
+registre et l'écriture du mot de passe lui sont passés. Il se vérifie donc **sans serveur
+et sans toucher à un compte réel** — c'est ce qui permet de tester le plafond d'essais et
 l'expiration sans attendre dix minutes.
 
-`tests/test_reset_mdp.py` compte 42 tests : 28 sur le service, contre un registre factice,
-et 14 sur la couche HTTP.
+`tests/test_reset_mdp.py` compte 45 tests : 28 sur le service contre un registre factice,
+14 sur la couche HTTP, et 3 sur le câblage réel.
 
-Un chemin n'est délibérément pas rejoué contre l'API en service : la **confirmation
-réussie**. Elle changerait pour de bon le mot de passe du compte `client`, et le mot de
-passe d'amorçage de `.env` (neuf caractères) ne repasserait pas la politique de douze —
-la procédure de démonstration serait irrécupérable, exactement le défaut décrit en
-section 29.4. Ce chemin est couvert par les tests du service, qui vérifient que
-l'empreinte est bien posée et les sessions fermées.
+> **Ces trois derniers manquaient, et leur absence a coûté cher.** Un chemin n'était
+> délibérément pas rejoué contre l'API : la confirmation réussie, qui aurait changé pour
+> de bon le mot de passe du compte `client` — le mot de passe d'amorçage de `.env` (neuf
+> caractères) ne repassant pas la politique de douze, la procédure de démonstration
+> serait devenue irrécupérable, exactement le défaut de la section 29.4. La prudence était
+> fondée, la conclusion ne l'était pas : ce chemin était **le seul qui comptait**, et il
+> était cassé. Le service écrivait dans une façade en lecture seule, et la confirmation
+> répondait 500. Récit complet et correction en **section 35** ; la réserve se lève avec
+> un compte client jetable, sans approcher le compte de démonstration.
 
 ### 30.7 Côté écran
 
@@ -4286,3 +4290,153 @@ Deux constats mineurs relevés et laissés en l'état, faute d'impact démontrab
 consomme encore le quota de son titulaire ; et `validate_session` enregistre l'adresse IP
 sans la comparer, seul l'agent utilisateur étant confronté — un choix défendable, une
 adresse changeant légitimement en cours de session.
+
+---
+
+## 35. La confirmation de réinitialisation n'avait jamais abouti
+
+### 35.1 Le symptôme, et pourquoi il désignait la mauvaise cause
+
+À l'usage, la confirmation du code affichait :
+
+> Le serveur ne repond pas (http://localhost:8010). Verifiez que l'API est demarree.
+
+Or l'API répondait : `GET /health` rendait 200, et un seul processus tenait le port 8010.
+Le message est celui ajouté en section 32.4 pour remplacer « Failed to fetch » ; il décrit
+fidèlement ce que voit le navigateur — `fetch` a échoué sans réponse HTTP — mais désigne
+une cause qui n'était pas la bonne. Le journal de l'API donnait la vraie :
+
+```
+File "src/api/reset_mdp.py", line 194, in confirmer
+    self._registre.set_password_hash(username, self._hacher(nouveau_mdp))
+AttributeError: 'RegistreUtilisateurs' object has no attribute 'set_password_hash'
+```
+
+`POST /api/auth/reset/confirm` tombait en 500, l'exception remontait à travers
+`BaseHTTPMiddleware` et la connexion était réinitialisée — d'où un `fetch` en échec plutôt
+qu'une réponse 500 lisible. C'est le même enchaînement que le défaut de la section 34.3 :
+une erreur serveur sur cette pile d'intergiciels ne se présente pas comme une erreur
+serveur, mais comme une absence de serveur.
+
+### 35.2 La cause
+
+`RegistreUtilisateurs` est une façade **en lecture seule**, et son docstring le dit :
+
+> Les modifications passent en revanche par les fonctions dédiées de `security.py`, afin
+> qu'elles soient persistées et tracées.
+
+Elle n'expose que `get`, `items`, `keys` et `values`. Le service de réinitialisation, lui,
+écrivait directement dans le registre. **La confirmation n'a donc jamais fonctionné** : la
+procédure savait émettre un code, le faire expirer, compter les essais, refuser un mauvais
+code et ne rien révéler sur l'existence d'un compte — mais elle n'a jamais changé un seul
+mot de passe. La fonctionnalité documentée en section 30 était complète partout sauf à son
+dernier geste.
+
+### 35.3 Pourquoi quarante-deux tests ne l'ont pas vu
+
+C'est la leçon de ce défaut, et elle vaut plus que le défaut lui-même.
+
+**1. Le double de test était plus complaisant que l'objet réel.** `RegistreFactice` portait
+une méthode `set_password_hash` que `RegistreUtilisateurs` n'a pas. Les vingt-huit tests
+unitaires passaient donc sur un registre qui acceptait l'écriture, contre un registre réel
+qui la refuse. Un double doit refléter la *surface* de ce qu'il remplace, pas celle dont le
+code appelant aurait besoin — sans quoi il ne valide plus l'intégration, il la masque.
+
+**2. Le seul chemin jamais éprouvé était celui qui était cassé.** Les quatorze tests HTTP
+s'arrêtaient volontairement avant une confirmation réussie, pour ne pas changer le mot de
+passe du compte `client` de démonstration. Cette prudence se défendait, mais elle laissait
+hors d'épreuve la dernière étape — et c'était la seule qui comptait. La réserve se lève
+sans risque avec un **compte client jetable**, créé puis supprimé par le test : le même
+procédé que la fixture `compte_temporaire` de la section 27.2.
+
+### 35.4 La correction
+
+Le service reçoit désormais un écrivain injecté plutôt que d'écrire dans le registre :
+
+```python
+_reset = ServiceReinitialisation(registre=_USERS, enregistrer=set_user_password)
+```
+
+`set_user_password` hache le mot de passe, l'enregistre, **révoque les jetons du compte et
+ferme ses sessions** (section 27.2). Une réinitialisation par code a donc exactement les
+mêmes effets qu'une réinitialisation faite depuis l'écran Supervision — ce qui est la
+propriété qu'on veut, et que l'écriture directe dans le registre n'aurait pas eue : elle
+aurait contourné le hachage, la trace et la fermeture des sessions.
+
+Le paramètre `hacher` disparaît, devenu inutile, et `enregistrer` rendant un booléen, un
+compte supprimé entre la demande et la confirmation donne un refus propre au lieu d'une
+exception.
+
+### 35.5 Vérification
+
+Trois tests ajoutés à `tests/test_reset_mdp.py`, qui passe de 42 à **45** :
+
+| Test | Ce qu'il tient |
+|---|---|
+| `test_le_service_de_lapi_ecrit_sans_toucher_au_registre` | Le service réellement instancié par l'API aboutit, sur un compte client jetable |
+| `test_la_facade_du_registre_n_a_aucune_methode_d_ecriture` | `RegistreUtilisateurs` n'expose que `get`, `items`, `keys`, `values` |
+| `test_un_compte_disparu_entre_les_deux_etapes_ne_consomme_pas_le_code` | Un échec d'écriture est un refus, pas une exception |
+
+Le double a perdu sa méthode d'écriture, pour refléter la façade réelle.
+
+**Épreuve par mutation.** En rétablissant l'écriture directe dans le registre, **7 tests
+passent au rouge** — contre **zéro** auparavant.
+
+**Parcours rejoué contre l'API**, sur un compte client jetable :
+
+| Étape | Résultat |
+|---|---|
+| `POST /api/auth/reset/request` | 200 |
+| Code lu dans le terminal | `960809` |
+| `POST /api/auth/reset/confirm` | 200 — « Mot de passe change. » |
+| `POST /api/auth/login` avec le nouveau mot de passe | **200** |
+| Rejeu du même code | 400 — « aucun code en attente » |
+
+### 35.6 La procédure a ensuite servi pour de bon, et a désynchronisé `.env`
+
+Après correction, la réinitialisation a été refaite depuis le navigateur, et le journal
+d'audit en porte la trace :
+
+```
+reset_confirme | acteur=client | ip=::1 | {"accepte": true, "motif": "mot de passe change"}
+```
+
+C'est la première réussite de cette procédure depuis son écriture — et la meilleure preuve
+qu'elle fonctionne. Elle a aussi produit, immédiatement, l'effet de bord annoncé en
+section 29.4 : le mot de passe du compte `client` ne correspond plus à
+`FRAUDSCORE_PWD_CLIENT`. Deux comptes de démonstration sur quatre divergent désormais de
+`.env`.
+
+| Compte | `.env` ouvre-t-il le compte ? | Cause |
+|---|---|---|
+| `mohamed` (admin) | oui | — |
+| `responsable` | oui | — |
+| `analyst` | **non** | réinitialisation depuis Supervision (section 29.4) |
+| `client` | **non** | réinitialisation par code, ci-dessus |
+
+**Ce n'est pas un défaut de la procédure** : changer un mot de passe doit changer le mot de
+passe. C'est un défaut de la **procédure de démonstration**, qui lit ses identifiants dans
+`.env` sans que rien ne tienne les deux en accord. Les deux écrans affichent désormais
+l'avertissement, mais un avertissement n'est pas un mécanisme.
+
+Un test de plus est passé au rouge, et son message désignait la mauvaise cause : il
+annonçait « la connexion est verrouillée par des refus de réinitialisation » alors que la
+réponse était 401 et non 429. Il distingue maintenant les deux et nomme le remède — même
+correction que pour `test_comptes_par_defaut` en section 29.4. Un test qui échoue doit dire
+quoi faire, surtout quand la cause est extérieure au code.
+
+**Les deux sorties possibles**, au choix : remettre le mot de passe du compte depuis l'écran
+Supervision à la valeur de `.env`, ou reporter dans `.env` celui qui vient d'être choisi. La
+seconde suppose qu'on s'en souvienne ; la première ne suppose rien, et c'est pourquoi
+l'écran Supervision reste la voie recommandée pour les comptes de démonstration.
+
+### 35.7 Ce qu'il resterait à faire
+
+Le message d'erreur du front reste à nuancer. Il affirme que le serveur ne répond pas, alors
+qu'un `fetch` en échec peut aussi venir d'une erreur serveur qui réinitialise la connexion —
+c'est le cas ici, et c'était déjà le cas pour le mot de passe de 73 octets (section 34.3).
+Distinguer les deux demanderait de ne plus laisser une exception traverser
+`BaseHTTPMiddleware` : un gestionnaire d'exception global rendrait un 500 en JSON, que le
+front pourrait présenter comme une erreur du serveur plutôt que comme son absence. Tant que
+ce n'est pas fait, le premier réflexe devant ce message doit être de **lire le journal de
+l'API**, et non de vérifier qu'elle est démarrée.

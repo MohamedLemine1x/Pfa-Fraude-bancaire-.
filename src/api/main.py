@@ -90,6 +90,7 @@ from src.api.security import (
     is_token_revoked,
     record_failed_login,
     verifier_a_temps_constant,
+    set_user_password,
     request_fingerprint,
     require_role,
     revoke_token,
@@ -512,8 +513,12 @@ async def logout(
 # Le service vit ici, avec le registre et la fonction de hachage de l'API. Son
 # coeur (duree de vie, plafond d'essais, usage unique) est dans
 # src/api/reset_mdp.py, verifiable sans serveur ni compte reel.
+# `set_user_password` hache, enregistre, revoque les jetons du compte et ferme
+# ses sessions (security.py). Passer par elle plutot que d'ecrire dans le
+# registre garantit qu'une reinitialisation par code a exactement les memes
+# effets qu'une reinitialisation faite depuis l'ecran Supervision.
 _reset = ServiceReinitialisation(
-    registre=_USERS, hacher=hash_password, fermer_sessions=destroy_sessions_of,
+    registre=_USERS, enregistrer=set_user_password,
 )
 
 # Reponse unique, quel que soit le compte vise. Annoncer « compte inconnu »
