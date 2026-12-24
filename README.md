@@ -51,11 +51,16 @@ pip install -r requirements.txt -r dashboard/requirements.txt
 bash setup_data.sh
 python src/train_pipeline.py          # ou : python src/seed_demo.py pour des données de démonstration
 
-# Trois services, dans cet ordre
-python -m uvicorn src.api.main:app --port 8010
+# Trois services, dans cet ordre. Les variables de .env doivent être chargées
+# pour l'API : set -a && . ./.env && set +a
+python -m uvicorn src.api.main:app --host :: --port 8010
 cd dashboard && python -m streamlit run app.py --server.port 8501
-cd frontend && npm install && npm run dev       # http://localhost:5173
+cd frontend && npm install && npm run dev
+
+# Puis ouvrir http://localhost:5173
 ```
+
+**`--host ::` n'est pas facultatif.** Le serveur Vite annonce `localhost:5173` mais n'écoute qu'en IPv6 (`[::1]`). La page appelle donc l'API sur `localhost:8010`, c'est-à-dire `::1`, où une API lancée sur le port par défaut d'uvicorn — IPv4 seulement — n'écoute pas : le navigateur affiche « Failed to fetch ». `--host ::` rend l'API joignable par le même nom que la page. Joindre l'API par une adresse IPv6 littérale (`http://[::1]:8010`) répond en revanche 400, et c'est sans remède : `TrustedHostMiddleware` coupe l'en-tête `Host` au premier deux-points. Détails au rapport, section 32.
 
 Les mots de passe des comptes de démonstration sont lus dans `.env` (`FRAUDSCORE_PWD_*`), qui n'est pas versionné. Les plongements node2vec exigent `numpy<2` et s'installent à part avec `requirements-graph.txt` (voir le fichier).
 
