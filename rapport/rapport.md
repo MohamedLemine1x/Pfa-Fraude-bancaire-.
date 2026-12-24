@@ -3924,13 +3924,52 @@ refus applicatif :
 Le message nomme l'adresse réellement appelée — ce qui, dans ce cas précis, aurait suffi à
 faire voir le problème.
 
-### 32.5 Deux précautions pour la démonstration
+### 32.5 Précautions pour la démonstration
 
 - **Ouvrir le front sur la même forme d'adresse que l'API.** Avec l'API sur `127.0.0.1`
   (défaut d'uvicorn), ouvrir `http://127.0.0.1:5173`. Pour utiliser `localhost`, lancer
   l'API avec `--host ::`.
 - **Les codes vivent en mémoire du processus.** Redémarrer l'API entre la demande et la
   confirmation les annule tous ; la confirmation répondra « aucun code en attente ».
+
+### 32.6 Ce que le lancement suivant a appris
+
+Au démarrage suivant des trois services, le défaut s'est reproduit — dans l'autre sens, ce
+qui achève de montrer que l'écart n'est pas du côté d'une seule brique.
+
+**Le serveur Vite n'écoute qu'en IPv6.** Il annonce `http://localhost:5173/`, mais
+`lsof` montre `[::1]:5173` : une requête vers `http://127.0.0.1:5173` n'aboutit pas. Le
+navigateur qui ouvre `localhost` arrive donc sur `::1`, et la page appelle à son tour
+`http://localhost:8010` — c'est-à-dire `::1` — où l'API lancée sur son port par défaut
+n'écoute pas. **La parade reste la même : lancer l'API avec `--host ::`.** Les deux bouts
+sont alors joignables par le même nom.
+
+**Une adresse IPv6 littérale ne peut pas être autorisée.** Avec `--host ::`,
+`http://localhost:8010/health` répond 200 mais `http://[::1]:8010/health` répond **400**.
+Ajouter `"[::1]"` à `allowed_hosts` n'y change rien : `TrustedHostMiddleware` coupe
+l'en-tête `Host` au premier deux-points —
+
+```python
+host = headers.get("host", "").split(":")[0]
+```
+
+— de sorte que `[::1]:8010` devient `[`. Aucune entrée ne peut correspondre, ni `::1` ni
+`[::1]`. Ce n'est donc pas un oubli de configuration mais une limite de la bibliothèque :
+**l'API doit être jointe par son nom, jamais par une adresse IPv6 littérale.** L'entrée
+`"[::1]"` ajoutée un moment a été retirée, et le constat consigné en commentaire à côté de
+la liste — une entrée de configuration sans effet est pire qu'absente, elle laisse croire
+que le cas est couvert.
+
+**Parcours vérifié de bout en bout**, depuis l'origine `http://localhost:5173` :
+
+| Étape | Résultat |
+|---|---|
+| Préflight CORS sur `/api/auth/login` | 200, origine rendue |
+| `/api/csrf-token` | jeton signé (section 34.5) |
+| Connexion `client` | 200 |
+| `/api/auth/me`, `/alerts`, `/stats` | 200 — rôle `client`, 3 alertes, périmètre respecté |
+| `/api/auth/handoff` puis `/consume` | 200, les deux jetons transmis |
+| Rejeu du même jeton de remise | **401** — usage unique confirmé |
 
 ---
 
