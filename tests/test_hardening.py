@@ -246,13 +246,16 @@ def test_purge_periodique_du_journal(monkeypatch):
     de l'API puis a intervalle regulier, avec la retention configuree."""
     import asyncio
     import src.api.main as m
+    from src.db.database import AlertDatabase
 
     appels = []
     monkeypatch.setattr(m, "purger_audit", lambda j: appels.append(j) or 0)
     monkeypatch.setattr(m, "AUDIT_RETENTION_JOURS", 30)
 
     async def deux_tours():
-        tache = asyncio.create_task(m._purger_audit_periodiquement(intervalle_s=0.01))
+        tache = asyncio.create_task(
+            m._purger_audit_periodiquement(AlertDatabase(), intervalle_s=0.01)
+        )
         await asyncio.sleep(0.05)
         tache.cancel()
 
@@ -267,7 +270,9 @@ def test_purge_desactivee_si_retention_nulle(monkeypatch):
     appels = []
     monkeypatch.setattr(m, "purger_audit", lambda j: appels.append(j) or 0)
     monkeypatch.setattr(m, "AUDIT_RETENTION_JOURS", 0)
-    asyncio.run(m._purger_audit_periodiquement(intervalle_s=0.01))
+    from src.db.database import AlertDatabase
+
+    asyncio.run(m._purger_audit_periodiquement(AlertDatabase(), intervalle_s=0.01))
     assert appels == []
 
 

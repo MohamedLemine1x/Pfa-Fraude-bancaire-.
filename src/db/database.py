@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS alerts (
     analyst    TEXT,
     comment    TEXT DEFAULT '',
     client_response TEXT DEFAULT '',
+    -- Version de l'artefact qui a produit `ml_score`. Une base anterieure la
+    -- recoit par la migration 2 ; la colonne figure ici pour que le schema
+    -- canonique reste lisible d'un seul tenant.
+    model_version TEXT DEFAULT '',
+    -- Titulaire du dossier, par son identifiant de compte. `analyst` ne porte
+    -- qu'un nom d'affichage : renommer un analyste orphelinisait ses dossiers,
+    -- et deux analystes homonymes etaient indistinguables. Voir section 42.
+    analyst_username TEXT DEFAULT '',
     created_at TEXT,
     updated_at TEXT
 );
@@ -91,6 +99,10 @@ class AlertDatabase:
     MIGRATIONS = [
         (1, "reponse du client sur une alerte",
          ajouter_colonne("alerts", "client_response", "TEXT DEFAULT ''")),
+        (2, "version du modele ayant produit le score",
+         ajouter_colonne("alerts", "model_version", "TEXT DEFAULT ''")),
+        (3, "titulaire du dossier par identifiant de compte",
+         ajouter_colonne("alerts", "analyst_username", "TEXT DEFAULT ''")),
     ]
 
     def init_db(self) -> None:
@@ -179,7 +191,8 @@ class AlertDatabase:
         return [dict(r) for r in rows]
 
     def update_alert(self, alert_id: str, updates: dict[str, Any]) -> bool:
-        allowed = {"status", "analyst", "comment", "client_response"}
+        allowed = {"status", "analyst", "analyst_username", "comment",
+                   "client_response"}
         safe = {k: v for k, v in updates.items() if k in allowed}
         if not safe:
             return False

@@ -51,6 +51,7 @@
 39. [Un schéma d'architecture, et ce qu'il a fallu vérifier pour l'écrire](#39-un-schéma-darchitecture-et-ce-quil-a-fallu-vérifier-pour-lécrire)
 40. [`--host ::` ne rendait l'API joignable qu'en IPv6](#40---host--ne-rendait-lapi-joignable-quen-ipv6)
 41. [Trois corrections d'architecture, et une quatrième que la première a révélée](#41-trois-corrections-darchitecture-et-une-quatrième-que-la-première-a-révélée)
+42. [Les trois corrections d'architecture restantes](#42-les-trois-corrections-darchitecture-restantes)
 
 ---
 
@@ -5102,3 +5103,109 @@ interfaces**, React pour l'authentification et Streamlit pour les écrans, et to
 mécanisme de jeton de remise n'existe que pour franchir cette frontière. Un front unique le
 ferait disparaître, mais c'est une réécriture sans rapport d'ampleur avec le reste, pour un
 gain surtout esthétique.
+
+---
+
+## 42. Les trois corrections d'architecture restantes
+
+Les trois propositions laissées ouvertes à la section 41.7 ont été traitées. Chacune a
+révélé un fait que la proposition elle-même n'annonçait pas.
+
+### 42.1 Aucune trace du modèle ayant produit un score
+
+La table `alerts` gardait `ml_score` sans dire quel modèle l'avait produit. Sur une
+plateforme de détection de fraude, c'est la première question d'un auditeur, et le projet a
+déjà changé de modèle une fois — la correction de la fuite, section 15. Après ce
+remplacement, plus personne ne pouvait dire quels dossiers venaient de l'ancien.
+
+**Aucun artefact ne porte de numéro de version.** `best_model.json` contient des métriques,
+pas une identité. Lire une version dans ce fichier la rendrait mensongère dès qu'un
+`.joblib` serait remplacé sans mise à jour du JSON : les deux peuvent diverger. La version
+est donc **calculée sur le contenu du modèle servi** :
+
+```
+XGBClassifier@55d5f6e11b4a
+```
+
+Elle change au réentraînement, et seulement là. Chaque alerte la porte, `/api/model/info`
+l'expose. Un service construit sans modèle — les doubles de test — obtient la chaîne vide :
+un dossier sans version est un fait constatable, un dossier portant une version inventée est
+un fait faux, et il se propagerait à l'audit.
+
+### 42.2 Le titulaire d'un dossier était un nom d'affichage
+
+`alerts.analyst` portait « A.Benali », rapproché du `analyst_name` du registre. En lisant le
+code de plus près, un point a changé la nature du problème : **cette comparaison porte une
+décision d'autorisation**, celle de savoir qui peut prendre ou rendre un dossier.
+
+Deux conséquences, vérifiées en base :
+
+- **renommer un analyste orphelinisait ses dossiers** — le nom stocké ne correspondait plus
+  à personne, et il perdait le droit d'agir sur son propre portefeuille ;
+- deux analystes homonymes étaient strictement indistinguables.
+
+Et un état de fait que le rattachement a chiffré : l'amorcage de la démonstration tire des
+analystes au hasard parmi trois noms, dont **un seul a un compte**.
+
+```
+Titulaires rattaches : 76 dossier(s) ; 138 assigne(s) a un analyste
+absent du registre, laisses en l'etat
+```
+
+Ces 138 dossiers n'ont pas reçu d'identifiant inventé. Leur en fabriquer un serait créer une
+donnée fausse ; les traiter comme libres permettrait à un analyste de se les approprier,
+alors que seul le responsable réaffecte. Ils restent donc assignés à l'affichage, et
+inappropriables — ce qu'un test vérifie par l'API.
+
+Le choix d'implémentation mérite d'être nommé : « libre » se juge sur le **nom affiché**, et
+non sur l'identifiant résolu. Un dossier tenu par un analyste absent du registre résout vers
+une chaîne vide ; le déclarer libre sur ce seul motif rouvrirait exactement le trou que la
+correction ferme.
+
+### 42.3 `_db` et `_service` étaient des variables globales de module
+
+C'est la cause du défaut de la section 37.5. En migrant, un fait a reconfiguré l'analyse :
+`AlertDatabase._connect()` ouvre **une connexion par appel**. La remise à `None` au shutdown
+ne libérait donc rien — ni connexion, ni descripteur, ni fil d'exécution. C'était une
+cérémonie sans objet, au prix d'un défaut réel.
+
+L'état vit désormais sur `app.state`, posé par le cycle de vie, et parvient aux treize
+fonctions concernées par injection : `Depends(obtenir_db)` et `Depends(obtenir_service)` pour
+les huit gestionnaires, un paramètre explicite pour les cinq aides d'amorcage. Deux gains
+distincts :
+
+| | Avant | Après |
+|---|---|---|
+| Dépendance | implicite, invisible dans la signature | déclarée |
+| Appel avant amorcage | `AttributeError` sur `None` → **500 opaque** | **503** qui nomme la cause |
+| Second cycle de vie | détruisait l'état du premier | sans effet |
+
+`/health` échappe volontairement à l'injection : une sonde de disponibilité doit répondre
+200 en disant `model_loaded: false`, non refuser 503. C'est tout son objet.
+
+### 42.4 Vérification
+
+`tests/test_titulaire_dossier.py` (16 tests), `tests/test_etat_application.py` (7 tests) et
+six tests ajoutés à `tests/test_scoring.py`.
+
+**Épreuves par mutation.** Chacune des trois corrections est tenue :
+
+| Mutation | Tests rouges |
+|---|---|
+| L'identifiant n'est plus posé à l'écriture | 1 |
+| Un nom inconnu résout vers un titulaire inventé | 2 |
+| L'arrêt détruit de nouveau l'état | **6 échecs et 5 erreurs** |
+
+La dernière reproduit le défaut d'origine à l'identique, **y compris les cinq mêmes tests de
+notifications** qu'à la section 37.5. Un test de régression qui retrouve précisément la
+panne qu'il surveille est la meilleure preuve qu'il surveille la bonne chose.
+
+Suite complète : **440 réussis, 0 échec**, stable sur plusieurs exécutions.
+
+### 42.5 Ce qui reste, et qui est un arbitrage
+
+Le projet porte **deux interfaces** — React pour l'authentification, Streamlit pour les
+écrans — et tout le mécanisme de jeton de remise n'existe que pour franchir cette frontière.
+Un front unique le ferait disparaître, avec ses 60 secondes, son usage unique et les tests
+qui les gardent. C'est une réécriture sans rapport d'ampleur avec le reste, pour un gain
+surtout esthétique, et elle n'est pas entreprise. Le choix est assumé, non subi.

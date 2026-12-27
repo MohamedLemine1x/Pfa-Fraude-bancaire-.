@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from datetime import datetime, timedelta
@@ -17,7 +18,26 @@ log = logging.getLogger(__name__)
 ORIGINE_PAYSIM = datetime(2024, 1, 1)
 
 
+def empreinte_modele(chemin: Path) -> str:
+    """Empreinte courte et stable du fichier de modele.
+
+    Il n'existe aucun numero de version dans les artefacts : `best_model.json`
+    porte des metriques, pas une identite. Le contenu du fichier en tient lieu
+    — il change a chaque reentrainement, et seulement a ce moment-la.
+    """
+    h = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloc)
+    return h.hexdigest()[:12]
+
+
 class FraudDetectionService:
+
+    # Valeur de repli pour les instances construites sans charger de modele
+    # (les doubles de test). Un dossier sans version vaut mieux qu'une erreur,
+    # mais la chaine vide se voit, contrairement a une valeur inventee.
+    model_version: str = ""
 
     def __init__(
         self,
@@ -31,6 +51,9 @@ class FraudDetectionService:
         self.model = joblib.load(model_path)
         self.model_path = Path(model_path)
         log.info("Model type: %s", type(self.model).__name__)
+
+        self.model_version = f"{type(self.model).__name__}@{empreinte_modele(self.model_path)}"
+        log.info("Model version: %s", self.model_version)
 
         self.feature_names: list[str] | None = None
         if feature_names_path and Path(feature_names_path).exists():
@@ -185,6 +208,7 @@ class FraudDetectionService:
                 "type": tx["type"],
                 "step": tx["step"],
                 "timestamp": self._horodatage(tx),
+                "model_version": self.model_version,
                 "status": (
                     rng.choice(statuses, p=[w / sum(weights) for w in weights])
                     if amorcage else "EN_ATTENTE"
@@ -216,11 +240,16 @@ class FraudDetectionService:
         meta_path = self.model_path.with_suffix(".json")
         if meta_path.exists():
             with open(meta_path) as f:
-                return json.load(f)
-        return {
-            "model_path": str(self.model_path),
-            "type": type(self.model).__name__,
-        }
+                info = json.load(f)
+        else:
+            info = {
+                "model_path": str(self.model_path),
+                "type": type(self.model).__name__,
+            }
+        # La version est calculee, jamais lue dans le fichier de metriques : un
+        # artefact remplace sans mise a jour de son JSON mentirait.
+        info["model_version"] = self.model_version
+        return info
 
     @classmethod
     def model_available(

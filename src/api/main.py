@@ -45,6 +45,7 @@ from src.api import reset_mdp
 from src.api.reset_mdp import ServiceReinitialisation
 from src.api.authz import (peut_voir_donnees_globales, alerte_visible,
                            filtrer_transactions, filtrer_alertes, peut,
+                           compte_du_nom_affiche, titulaire_du_dossier,
                            STATUTS_CLOS)
 from src.notifications import cle_notification
 from src.api.security import (
@@ -108,8 +109,21 @@ MODELS_DIR = PROJECT_ROOT / "models"
 DATA_DIR = PROJECT_ROOT / "data"
 DB_PATH = DATA_DIR / "alerts.db"
 
-_service: Optional[FraudDetectionService] = None
-_db: Optional[AlertDatabase] = None
+# L'etat de service vit sur `app.state`, pose par le cycle de vie, et parvient
+# aux gestionnaires par injection (`obtenir_db`, `obtenir_service`). Il etait
+# porte par deux variables globales de module, ce qui avait deux defauts.
+#
+# La dependance etait implicite : rien dans la signature d'un gestionnaire ne
+# disait qu'il avait besoin de la base, et un appel sur une application non
+# amorcee levait `AttributeError` sur `None` -- donc un 500 opaque -- au lieu
+# d'un 503 qui nomme la cause.
+#
+# Surtout, l'arret du cycle de vie les remettait a `None`. L'application etant
+# partagee par toute la suite de tests, la fermeture d'un **second** cycle de
+# vie detruisait l'etat du premier et cassait cinq tests d'autres modules
+# (section 37.5). Cette remise a zero ne liberait rien : `AlertDatabase` ouvre
+# une connexion par appel, il n'y avait ni connexion ni descripteur a fermer.
+# C'etait une ceremonie sans objet, au prix d'un defaut reel.
 _sample_stats: Optional[dict] = None
 
 
@@ -217,15 +231,38 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
 # ═══════════════════════════════════════════════════════════
 
 
+def obtenir_db(request: Request) -> AlertDatabase:
+    """La base d'alertes de l'application. 503 si le cycle de vie n'a pas tourne."""
+    db = getattr(request.app.state, "db", None)
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Base de donnees indisponible : l'API n'a pas fini de demarrer.",
+        )
+    return db
+
+
+def obtenir_service(request: Request) -> FraudDetectionService:
+    """Le service de scoring. 503 tant qu'aucun modele n'est charge."""
+    service = getattr(request.app.state, "service", None)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model not loaded. Train the model first.",
+        )
+    return service
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _service, _db
     log.info("Starting FraudScore API (secured) ...")
-    _db = AlertDatabase(DB_PATH)
+    db = AlertDatabase(DB_PATH)
+    app.state.db = db
+    app.state.service = None
     log.info("Database connected: %s", DB_PATH)
 
     if FraudDetectionService.model_available(MODELS_DIR):
-        _service = FraudDetectionService(
+        app.state.service = FraudDetectionService(
             model_path=MODELS_DIR / "best_model.joblib",
             feature_names_path=MODELS_DIR / "feature_names.json",
             graph_features_path=DATA_DIR / "processed" / "graph_features.parquet",
@@ -236,24 +273,28 @@ async def lifespan(app: FastAPI):
     else:
         log.warning("No trained model found in %s", MODELS_DIR)
 
+    service = app.state.service
+    _rattacher_titulaires(db)
+
     sample_path = DATA_DIR / "processed" / "dashboard_sample.parquet"
-    if sample_path.exists() and _service and _db.count_alerts() == 0:
+    if sample_path.exists() and service and db.count_alerts() == 0:
         log.info("Seeding alerts from sample ...")
-        _seed_alerts_from_sample(sample_path)
-        log.info("Seeded %d alerts", _db.count_alerts())
+        _seed_alerts_from_sample(sample_path, db, service)
+        log.info("Seeded %d alerts", db.count_alerts())
 
     if not IS_PRODUCTION:
-        _preparer_dossier_demo()
+        _preparer_dossier_demo(db)
 
-    purge = asyncio.create_task(_purger_audit_periodiquement())
+    purge = asyncio.create_task(_purger_audit_periodiquement(db))
 
     log.info("API ready — security layers active")
     yield
     purge.cancel()
     cleanup_expired_sessions()
     log.info("Shutting down API")
-    _service = None
-    _db = None
+    # L'etat n'est pas detruit ici : rien n'est a liberer -- `AlertDatabase`
+    # ouvre une connexion par appel -- et le detruire cassait l'application
+    # partagee des qu'un second cycle de vie se fermait (section 37.5).
 
 
 # Retention du journal d'audit, en jours ; 0 desactive la purge.
@@ -264,7 +305,8 @@ AUDIT_RETENTION_JOURS = int(os.getenv("AUDIT_RETENTION_JOURS", "90"))
 _NOTIF_MAX_PAR_APPEL = 500
 
 
-async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
+async def _purger_audit_periodiquement(db: AlertDatabase,
+                                       intervalle_s: float = 86400) -> None:
     """Purge le journal d'audit au demarrage puis chaque jour.
 
     `purger_audit` existait mais n'etait appele par rien : le journal grossissait
@@ -283,8 +325,8 @@ async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
         try:
             # Les accuses de lecture portent `updated_at` : une alerte souvent
             # modifiee en accumule, et une alerte supprimee laisse les siens.
-            if _db is not None:
-                n = await asyncio.to_thread(_db.purger_accuses_orphelins)
+            if db is not None:
+                n = await asyncio.to_thread(db.purger_accuses_orphelins)
                 if n:
                     log.info("Notifications : %d accuse(s) de lecture orphelin(s) purge(s)", n)
         except Exception:
@@ -292,7 +334,7 @@ async def _purger_audit_periodiquement(intervalle_s: float = 86400) -> None:
         await asyncio.sleep(intervalle_s)
 
 
-def _preparer_dossier_demo() -> None:
+def _preparer_dossier_demo(db: AlertDatabase) -> None:
     """Rattache un dossier du client de demonstration a l'analyste de demonstration.
 
     Les analystes sont tires au hasard a l'amorcage : aucune alerte du compte
@@ -302,20 +344,55 @@ def _preparer_dossier_demo() -> None:
     """
     compte = (_USERS.get("client") or {}).get("account", "")
     analyste = (_USERS.get("analyst") or {}).get("analyst_name", "")
-    alerte = _db.assurer_dossier_demo(compte, analyste)
+    alerte = db.assurer_dossier_demo(compte, analyste)
     if alerte:
         log.info("Demonstration : %s (compte %s) assignee a %s", alerte, compte, analyste)
 
 
-def _seed_alerts_from_sample(sample_path: Path) -> None:
+def _rattacher_titulaires(db: AlertDatabase) -> None:
+    """Rattache les dossiers anterieurs a leur titulaire, par identifiant.
+
+    Les alertes creees avant la section 42 ne portent qu'un nom d'affichage.
+    Celles dont le nom correspond a un compte du registre recoivent son
+    identifiant ; les autres restent telles quelles -- et c'est voulu.
+
+    L'amorcage de la demonstration tire des analystes au hasard parmi
+    « A.Benali », « S.Ould » et « F.Mansouri », dont un seul existe au
+    registre : 138 dossiers sont assignes a des analystes sans compte. Leur
+    inventer un identifiant serait fabriquer une donnee fausse. Ils restent
+    sans titulaire resolu, ce qui les rend inappropriables.
+    """
+    rattaches = sans_compte = 0
+    for alerte in db.get_alerts(limit=100000):
+        if (alerte.get("analyst_username") or "").strip():
+            continue
+        nom = (alerte.get("analyst") or "").strip()
+        if not nom:
+            continue
+        username = compte_du_nom_affiche(nom, _USERS)
+        if username:
+            db.update_alert(alerte["alert_id"], {"analyst_username": username})
+            rattaches += 1
+        else:
+            sans_compte += 1
+
+    if rattaches or sans_compte:
+        log.info(
+            "Titulaires rattaches : %d dossier(s) ; %d assigne(s) a un analyste "
+            "absent du registre, laisses en l'etat", rattaches, sans_compte,
+        )
+
+
+def _seed_alerts_from_sample(sample_path: Path, db: AlertDatabase,
+                             service: FraudDetectionService) -> None:
     df = pd.read_parquet(sample_path)
-    scored = _service.score_transactions(df) if "ml_score" not in df.columns else df
-    alerts_df = _service.get_alerts(scored)
+    scored = service.score_transactions(df) if "ml_score" not in df.columns else df
+    alerts_df = service.get_alerts(scored)
     if not alerts_df.empty:
         records = alerts_df.to_dict("records")
         for r in records:
             r["timestamp"] = str(r.get("timestamp", ""))
-        _db.insert_alerts(records)
+        db.insert_alerts(records)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -670,10 +747,12 @@ async def reset_confirmer(body: ResetConfirmeRequest, request: Request):
 
 
 @app.get("/health")
-async def health():
+async def health(request: Request):
+    # La sonde ne depend pas de `obtenir_service` : elle doit repondre 200 et
+    # dire `model_loaded: false`, non refuser 503. C'est tout son objet.
     return {
         "status": "ok",
-        "model_loaded": _service is not None,
+        "model_loaded": getattr(request.app.state, "service", None) is not None,
         "security": "enabled",
         "version": "2.0.0",
     }
@@ -740,13 +819,13 @@ async def me(user: UserInfo = Depends(get_current_user)):
 async def predict(
     req: PredictRequest,
     user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
+    service: FraudDetectionService = Depends(obtenir_service),
 ):
-    if _service is None:
-        raise HTTPException(503, "Model not loaded. Train the model first.")
 
     log.info("POST /predict — user=%s transactions=%d", user.user_id, len(req.transactions))
     df = pd.DataFrame([t.model_dump() for t in req.transactions])
-    scored = _service.score_transactions(df)
+    scored = service.score_transactions(df)
     n_risky = int((scored["risk_level"] != "FAIBLE").sum())
     log.info("Scored %d transactions (%d risky) by user=%s", len(scored), n_risky, user.user_id)
 
@@ -767,7 +846,7 @@ async def predict(
     # ALT-1000, et `INSERT OR IGNORE` perdait en silence toute alerte predite
     # qui retombait sur un numero deja pris. Le tirage de statut et d'analyste
     # est reserve a la demonstration (voir `get_alerts`).
-    alerts_df = _service.get_alerts(
+    alerts_df = service.get_alerts(
         scored,
         prefixe=f"ALT-P{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}-",
         premier=1,
@@ -777,7 +856,7 @@ async def predict(
         records = alerts_df.to_dict("records")
         for r in records:
             r["timestamp"] = str(r.get("timestamp", ""))
-        _db.insert_alerts(records)
+        db.insert_alerts(records)
         log.info("Enregistre %d alerte(s) issues de /predict", len(records))
 
     return PredictResponse(count=len(items), scored_transactions=items)
@@ -825,6 +904,7 @@ async def list_alerts(
     limit: int = Query(50, ge=1, le=5000),
     offset: int = Query(0, ge=0),
     user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
 ):
     if risk_level:
         risk_level = sanitize_input(risk_level, 20)
@@ -843,7 +923,7 @@ async def list_alerts(
     # ferme, sinon son espace ne pourrait pas etre servi par l'API.
     if user.role == "client":
         compte = compte_appelant
-        toutes = pd.DataFrame(_db.get_alerts(filters=filters or None, limit=5000))
+        toutes = pd.DataFrame(db.get_alerts(filters=filters or None, limit=5000))
         siennes = filtrer_alertes(toutes, "client", compte) if not toutes.empty else toutes
         page = siennes.iloc[offset:offset + limit]
         audit("consultation_alertes", acteur=user.user_id, ip=_get_client_ip(request),
@@ -853,8 +933,8 @@ async def list_alerts(
             alerts=[AlertResponse(**r) for r in enregistrements(page)],
         )
 
-    rows = _db.get_alerts(filters=filters or None, limit=limit, offset=offset)
-    total = _db.count_alerts(filters=filters or None)
+    rows = db.get_alerts(filters=filters or None, limit=limit, offset=offset)
+    total = db.count_alerts(filters=filters or None)
     audit("consultation_alertes", acteur=user.user_id, ip=_get_client_ip(request),
           details={"lignes": len(rows), "perimetre": "global", "filtres": filters or None})
     return AlertListResponse(total=total, alerts=[AlertResponse(**r) for r in rows])
@@ -866,9 +946,10 @@ async def get_alert(
     alert_id: str,
     request: Request,
     user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
 ):
     alert_id = sanitize_input(alert_id, 50)
-    row = _db.get_alert(alert_id)
+    row = db.get_alert(alert_id)
     if not row:
         raise HTTPException(404, f"Alert {alert_id} not found")
     # 404 et non 403 : un 403 confirmerait l'existence de la ressource.
@@ -904,19 +985,33 @@ def _verifier_actions_dossier(user: UserInfo, profil: dict,
         )
 
     if "analyst" in updates:
-        vise = (updates["analyst"] or "").strip()
-        actuel = (existing.get("analyst") or "").strip()
-        soi = (profil.get("analyst_name") or "").strip()
+        vise_affiche = (updates["analyst"] or "").strip()
+        actuel_affiche = (existing.get("analyst") or "").strip()
+
+        # La decision porte sur des identifiants de compte, plus sur des noms
+        # d'affichage. Comparer les noms liait l'autorisation a une etiquette
+        # modifiable : renommer un analyste lui retirait le droit d'agir sur
+        # ses propres dossiers, et deux homonymes etaient indistinguables
+        # (section 42).
+        vise = compte_du_nom_affiche(vise_affiche, _USERS)
+        actuel = titulaire_du_dossier(existing, _USERS)
+        soi = user.user_id
+
         # Le formulaire renvoie l'analyste affiche meme s'il n'a pas change :
         # le comparer a l'appelant refusait tout commentaire sur le dossier
         # d'un collegue. Seul un changement d'affectation est controle.
-        if vise != actuel and not peut("reaffecter", user.role):
+        if vise_affiche != actuel_affiche and not peut("reaffecter", user.role):
             # Sans le droit de reaffecter, deux mouvements seulement : prendre
             # a son nom un dossier libre, ou rendre un dossier que l'on porte.
             # Auparavant, un analyste pouvait prendre le dossier d'un collegue,
             # directement ou en le liberant d'abord.
-            prend_un_libre = not actuel and vise == soi
-            rend_le_sien = actuel == soi and not vise
+            #
+            # « Libre » se juge sur le nom affiche et non sur l'identifiant :
+            # un dossier assigne a un analyste absent du registre resout vers
+            # une chaine vide, et le declarer libre permettrait de se
+            # l'approprier.
+            prend_un_libre = not actuel_affiche and vise and vise == soi
+            rend_le_sien = actuel and actuel == soi and not vise_affiche
             if not (prend_un_libre or rend_le_sien):
                 raise HTTPException(
                     status_code=403,
@@ -941,9 +1036,10 @@ async def update_alert(
     alert_id: str,
     body: AlertUpdate,
     user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
 ):
     alert_id = sanitize_input(alert_id, 50)
-    existing = _db.get_alert(alert_id)
+    existing = db.get_alert(alert_id)
     if not existing:
         raise HTTPException(404, f"Alert {alert_id} not found")
 
@@ -986,16 +1082,25 @@ async def update_alert(
         if isinstance(v, str):
             updates[k] = sanitize_input(v, 500)
 
-    _db.update_alert(alert_id, updates)
+    # Le client envoie un nom d'affichage ; la base garde aussi l'identifiant de
+    # compte, qui seul fait autorite. Un nom qui ne correspond a aucun compte
+    # laisse le champ vide plutot que d'inventer un titulaire : le dossier reste
+    # alors assigne a l'affichage, et personne ne peut se l'approprier.
+    if "analyst" in updates:
+        updates["analyst_username"] = compte_du_nom_affiche(
+            updates["analyst"], _USERS
+        )
+
+    db.update_alert(alert_id, updates)
     audit("modification_alerte", acteur=user.user_id, cible=alert_id,
           details={"champs": sorted(updates)})
-    updated = _db.get_alert(alert_id)
+    updated = db.get_alert(alert_id)
 
     # L'auteur d'une modification n'a pas a en etre notifie : la cle de
     # notification porte `updated_at`, si bien qu'enregistrer un commentaire
     # faisait reapparaitre l'alerte comme non lue a celui-la meme qui venait de
     # la traiter. Son accuse de lecture est pose d'office sur la nouvelle cle.
-    _db.marquer_lues(
+    db.marquer_lues(
         user.user_id,
         {cle_notification(alert_id, updated.get("updated_at")): alert_id},
     )
@@ -1007,19 +1112,23 @@ async def update_alert(
 
 
 @app.get("/api/notifications/reads", response_model=NotificationReadResponse)
-async def notifications_reads(user: UserInfo = Depends(get_current_user)):
+async def notifications_reads(
+    user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
+):
     """Accuses de lecture du compte appelant.
 
     Tous les roles y ont droit : chacun ne lit que les siens, le compte etant
     pris dans le jeton et jamais dans la requete.
     """
-    return NotificationReadResponse(lues=sorted(_db.notifications_lues(user.user_id)))
+    return NotificationReadResponse(lues=sorted(db.notifications_lues(user.user_id)))
 
 
 @app.post("/api/notifications/reads", response_model=NotificationReadResponse)
 async def notifications_marquer(
     body: NotificationReadRequest,
     user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
 ):
     """Marque des notifications lues ou non lues, pour le compte appelant."""
     lues = {
@@ -1029,22 +1138,23 @@ async def notifications_marquer(
     non_lues = [sanitize_input(k, 120) for k in body.non_lues[:_NOTIF_MAX_PAR_APPEL]]
 
     if lues:
-        _db.marquer_lues(user.user_id, lues)
+        db.marquer_lues(user.user_id, lues)
     if non_lues:
-        _db.marquer_non_lues(user.user_id, non_lues)
+        db.marquer_non_lues(user.user_id, non_lues)
 
     audit("notifications_lecture", acteur=user.user_id,
           details={"lues": len(lues), "non_lues": len(non_lues)})
-    return NotificationReadResponse(lues=sorted(_db.notifications_lues(user.user_id)))
+    return NotificationReadResponse(lues=sorted(db.notifications_lues(user.user_id)))
 
 
 @app.get("/api/model/info", response_model=ModelInfo)
 @app.get("/model/info", response_model=ModelInfo, include_in_schema=False, deprecated=True)
-async def model_info(user: UserInfo = Depends(get_current_user)):
+async def model_info(
+    user: UserInfo = Depends(get_current_user),
+    service: FraudDetectionService = Depends(obtenir_service),
+):
     _deny_client(user)
-    if _service is None:
-        raise HTTPException(503, "Model not loaded")
-    info = _service.get_model_info()
+    info = service.get_model_info()
     return ModelInfo(**{k: info.get(k) for k in ModelInfo.model_fields})
 
 
@@ -1092,13 +1202,16 @@ async def transactions(
 
 @app.get("/api/stats", response_model=StatsResponse)
 @app.get("/stats", response_model=StatsResponse, include_in_schema=False, deprecated=True)
-async def stats(user: UserInfo = Depends(get_current_user)):
+async def stats(
+    user: UserInfo = Depends(get_current_user),
+    db: AlertDatabase = Depends(obtenir_db),
+):
     if user.role == "client":
         # Statistiques restreintes a son compte, et non refus : le client a
         # besoin de ses propres chiffres.
         compte = _USERS.get(user.user_id, {}).get("account", "")
         df = filtrer_transactions(_sample(), "client", compte)
-        al = pd.DataFrame(_db.get_alerts(limit=5000))
+        al = pd.DataFrame(db.get_alerts(limit=5000))
         al = filtrer_alertes(al, "client", compte) if not al.empty else al
         return StatsResponse(
             total_transactions=len(df),
@@ -1109,7 +1222,7 @@ async def stats(user: UserInfo = Depends(get_current_user)):
             alerts_by_risk=al["risk_level"].value_counts().to_dict() if not al.empty else {},
         )
     global _sample_stats
-    db_stats = _db.get_stats()
+    db_stats = db.get_stats()
 
     if _sample_stats is None:
         sample_path = DATA_DIR / "processed" / "dashboard_sample.parquet"

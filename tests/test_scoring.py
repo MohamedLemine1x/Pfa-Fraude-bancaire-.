@@ -264,3 +264,68 @@ def test_predict_enregistre_un_dossier_instruisible(api):
     finally:
         with sqlite3.connect("data/alerts.db") as conn:
             conn.execute("DELETE FROM alerts WHERE alert_id LIKE 'ALT-P%'")
+
+
+# ── Tracabilite du modele ───────────────────────────────────
+
+
+def test_la_version_du_modele_est_calculee_sur_son_contenu(service):
+    """Aucun artefact ne porte de numero de version.
+
+    `best_model.json` contient des metriques, pas une identite. Lire une
+    version dans ce fichier la rendrait mensongere des qu'un `.joblib` serait
+    remplace sans mise a jour du JSON. Elle est donc calculee sur le contenu
+    du modele servi.
+    """
+    assert service.model_version
+    nom, _, empreinte = service.model_version.partition("@")
+    assert nom == type(service.model).__name__
+    assert len(empreinte) == 12 and all(c in "0123456789abcdef" for c in empreinte)
+
+
+def test_deux_chargements_du_meme_modele_donnent_la_meme_version(service):
+    """Sinon la version ne relierait rien : elle changerait a chaque demarrage."""
+    from src.api.fraud_service import FraudDetectionService
+
+    autre = FraudDetectionService(
+        model_path=f"{MODELS}/best_model.joblib",
+        feature_names_path=f"{MODELS}/feature_names.json",
+    )
+    assert autre.model_version == service.model_version
+
+
+def test_un_modele_different_donne_une_version_differente(service, tmp_path):
+    """Le point de la tracabilite : un reentrainement doit se voir."""
+    from src.api.fraud_service import empreinte_modele
+
+    copie = tmp_path / "modifie.joblib"
+    copie.write_bytes(service.model_path.read_bytes() + b"\x00")
+    assert empreinte_modele(copie) != empreinte_modele(service.model_path)
+
+
+def test_chaque_alerte_porte_la_version_qui_l_a_classee(service):
+    alertes = service.get_alerts(_scoree())
+    assert alertes["model_version"].iloc[0] == service.model_version
+
+
+def test_un_service_sans_modele_charge_n_invente_pas_de_version():
+    """Les doubles de test obtiennent une chaine vide, pas une valeur plausible.
+
+    Un dossier sans version est un fait qu'on peut constater ; un dossier
+    portant une version inventee est un fait faux, et il se propagerait a
+    l'audit.
+    """
+    from src.api.fraud_service import FraudDetectionService
+
+    double = FraudDetectionService.__new__(FraudDetectionService)
+    assert double.model_version == ""
+    alertes = FraudDetectionService.get_alerts(double, _scoree())
+    assert alertes["model_version"].iloc[0] == ""
+
+
+def test_l_api_expose_la_version_du_modele(api):
+    if not FraudDetectionService.model_available(MODELS):
+        pytest.skip("models/best_model.joblib absent")
+    r = api.get("/api/model/info", token=api.jeton("analyst"))
+    assert r.status_code == 200, r.text
+    assert r.json()["model_version"], "la version n'est pas exposee"

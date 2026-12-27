@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 41.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 42.
 
 | Point | Section |
 |---|---|
@@ -51,6 +51,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 41.
 | Schéma d'architecture au README (Mermaid) ; deux affirmations fausses corrigées en le vérifiant : débit par IP seulement, et périmètre de l'analyste | 39 |
 | `--host ::` ne rendait l'API joignable qu'en IPv6 : `asyncio.create_server` pose `IPV6_V6ONLY` ; lanceur bi-pile `src/run_api.py`, 127.0.0.1 passe de refusé à 200 | 40 |
 | Architecture : `.env` n'est plus une reference durable (diagnostic + invariants), migrations numerotees par `user_version`, routes canoniques sous `/api`, et normalisation des IPv4 mappees du socket bi-pile | 41 |
+| Architecture (suite) : version du modele tracee avec chaque score, titulaire d'un dossier par identifiant de compte et non par nom affiche, etat de service porte par `app.state` et injecte | 42 |
 
 ---
 

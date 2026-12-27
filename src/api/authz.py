@@ -87,6 +87,45 @@ ACCES_ACTIONS: dict[str, tuple[str, ...]] = {
 }
 
 
+def compte_du_nom_affiche(nom: str, registre) -> str:
+    """Identifiant de compte portant ce nom d'analyste. Vide s'il n'en existe pas.
+
+    Les alertes designaient leur titulaire par son nom d'affichage, et cette
+    comparaison portait une **decision d'autorisation** : savoir si l'appelant
+    pouvait prendre ou rendre un dossier. Deux consequences, toutes deux
+    verifiees en base.
+
+    Renommer un analyste dans le registre orphelinisait aussitot tous ses
+    dossiers : le nom stocke ne correspondait plus a personne, et il perdait le
+    droit d'agir sur son propre portefeuille. Et deux analystes homonymes
+    etaient strictement indistinguables.
+
+    Cette fonction sert la transition : les dossiers anterieurs ne portent
+    qu'un nom d'affichage, les nouveaux portent l'identifiant de compte.
+    """
+    nom = (nom or "").strip()
+    if not nom:
+        return ""
+    for username, compte in registre.items():
+        if (compte.get("analyst_name") or "").strip() == nom:
+            return username
+    return ""
+
+
+def titulaire_du_dossier(alerte: dict, registre) -> str:
+    """Identifiant de compte du titulaire, quelle que soit l'anciennete du dossier.
+
+    Rend la chaine vide pour un dossier libre **et** pour un dossier assigne a
+    un nom qui ne correspond a aucun compte : les deux cas se distinguent par
+    `alerte["analyst"]`, et les confondre donnerait a un analyste le droit de
+    s'approprier le dossier d'un collegue disparu du registre.
+    """
+    direct = (alerte.get("analyst_username") or "").strip()
+    if direct:
+        return direct
+    return compte_du_nom_affiche(alerte.get("analyst"), registre)
+
+
 def roles_autorises(page: str) -> tuple[str, ...]:
     """Roles admis sur une page. Une page inconnue est fermee par defaut."""
     return ACCES_PAGES.get(page, ())

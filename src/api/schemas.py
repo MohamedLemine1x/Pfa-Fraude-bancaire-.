@@ -58,8 +58,15 @@ class AlertResponse(BaseModel):
     timestamp: str
     status: str
     analyst: Optional[str] = None
+    # Identifiant de compte du titulaire. `analyst` reste le nom affiche ; c'est
+    # celui-ci qui fait autorite pour savoir qui porte le dossier.
+    analyst_username: str = ""
     comment: str = ""
     client_response: str = ""
+    # Quel modele a classe ce dossier. Vide pour les alertes anterieures a la
+    # tracabilite : on ne peut pas le reconstituer apres coup, et l'inventer
+    # serait pire que l'avouer.
+    model_version: str = ""
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
@@ -155,6 +162,9 @@ class ModelInfo(BaseModel):
     threshold: Optional[float] = None
     model_path: Optional[str] = None
     type: Optional[str] = None
+    # Identite de l'artefact servi, calculee sur son contenu. Permet de relier
+    # un dossier a la version du modele qui l'a classe.
+    model_version: Optional[str] = None
 
 
 class StatsResponse(BaseModel):
