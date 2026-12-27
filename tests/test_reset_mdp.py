@@ -240,7 +240,10 @@ COMPTES_INTERNES = ["analyst", "responsable", "mohamed"]
 
 # L'API voit 127.0.0.1 ou ::1 selon l'interface sur laquelle elle ecoute : les
 # compteurs sont indexes sur cette adresse, on nettoie donc les deux formes.
-BOUCLES_LOCALES = ("127.0.0.1", "::1")
+# « testclient » est l'adresse que presente TestClient, sous laquelle
+# l'application est desormais portee (conftest.py). Sans elle, les compteurs
+# de reinitialisation restaient verrouilles et ces tests repondaient 429.
+BOUCLES_LOCALES = ("127.0.0.1", "::1", "localhost", "testclient")
 
 
 def _remettre_a_zero():
@@ -249,6 +252,7 @@ def _remettre_a_zero():
     for ip in BOUCLES_LOCALES:
         for compte in ["client", "inconnu", *COMPTES_INTERNES]:
             sec.clear_reset_attempts(ip, compte)
+            sec.clear_login_attempts(ip, compte)
 
 
 @pytest.fixture
@@ -317,34 +321,36 @@ def test_un_code_errone_est_refuse_et_decompte(api, ip_propre):
 def test_les_refus_de_reset_ne_verrouillent_pas_la_connexion(api, ip_propre):
     """La page partageait le compteur de la connexion : cinq saisies refusees y
     fermaient l'acces au dashboard pour quinze minutes, a l'auteur comme a toute
-    personne derriere la meme adresse."""
-    from conftest import COMPTES
+    personne derriere la meme adresse.
+
+    Le test visait le compte `client` et son mot de passe de `.env`. Il tombait
+    donc des qu'une reinitialisation desynchronisait les deux — ce qui est
+    arrive — en signalant un verrou la ou il n'y avait qu'un mot de passe
+    different. Un compte client jetable ne depend de rien.
+    """
+    import secrets
+
     from src.api import security as sec
 
-    for ip in BOUCLES_LOCALES:
-        sec.clear_login_attempts(ip, "client")
-    api.post("/api/auth/reset/request", {"username": "client"})
-    for _ in range(5):
-        api.post("/api/auth/reset/confirm",
-                 {"username": "client", "code": "000000",
-                  "new_password": "MotDePasseSolide1"})
+    nom = f"test_reset_{secrets.token_hex(4)}"
+    mdp = f"MdpDeTest{secrets.token_hex(6)}"
+    sec._users.create(nom, sec.hash_password(mdp), "client", account="C000000000")
+    try:
+        api.post("/api/auth/reset/request", {"username": nom})
+        for _ in range(5):
+            api.post("/api/auth/reset/confirm",
+                     {"username": nom, "code": "000000",
+                      "new_password": "MotDePasseSolide1"})
 
-    r = api.post("/api/auth/login",
-                 {"username": "client", "password": COMPTES["client"]})
-    # 429 est le defaut que ce test surveille ; 401 en est un autre, sans
-    # rapport, et le confondre avec celui-ci ferait chercher au mauvais
-    # endroit. Le message les distingue donc, comme pour `test_comptes_par_defaut`.
-    if r.status_code == 401:
-        pytest.fail(
-            "le mot de passe du compte `client` ne correspond plus a "
-            "FRAUDSCORE_PWD_CLIENT : une reinitialisation par code a abouti sans "
-            "que .env soit mis a jour (rapport, sections 29.4 et 35.6). Remettre "
-            "le mot de passe de `client` a la valeur de .env depuis l'ecran "
-            "Supervision, ou reporter dans .env celui qui a ete choisi."
+        r = api.post("/api/auth/login", {"username": nom, "password": mdp})
+        assert r.status_code == 200, (
+            f"la connexion est verrouillee par des refus de reinitialisation : {r.text}"
         )
-    assert r.status_code == 200, (
-        f"la connexion est verrouillee par des refus de reinitialisation : {r.text}"
-    )
+    finally:
+        sec._users.delete(nom)
+        for ip in BOUCLES_LOCALES:
+            sec.clear_reset_attempts(ip, nom)
+            sec.clear_login_attempts(ip, nom)
 
 
 def test_la_demande_est_tracee_avec_son_motif(api, ip_propre):

@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 35.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 36.
 
 | Point | Section |
 |---|---|
@@ -45,6 +45,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 35.
 | Contrat de communication front ↔ API testé : adresse appelée, origines, en-têtes, chemins, préflight CORS, double-submit | 33 |
 | Audit de sécurité : 500 sur mot de passe long, énumération par chronométrage, CSRF forgeable, purge du débit | 34 |
 | Confirmation de réinitialisation en 500 : le service écrivait dans une façade en lecture seule ; double de test plus complaisant que l'objet réel | 35 |
+| Suite de tests portée en mémoire par TestClient : 87 tests ignorés en silence sans serveur, 66 désormais exécutés ; l'autorisation ne dépend plus de `.env` | 36 |
 
 ---
 

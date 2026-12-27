@@ -4,7 +4,9 @@ Ces tests garantissent que le cloisonnement par role vit cote serveur et non
 seulement dans l'interface : un client authentifie ne doit atteindre aucune
 donnee globale, meme en appelant l'API directement.
 
-Necessite l'API demarree : python3 -m uvicorn src.api.main:app --port 8010
+L'application est portee en memoire par `TestClient` : aucun service n'a besoin
+d'etre demarre, et le code eprouve est toujours celui du depot (voir la fixture
+`api` dans conftest.py).
 """
 
 import pytest
@@ -17,7 +19,12 @@ ENDPOINTS_FILTRES = ["/alerts?limit=5", "/stats", "/transactions?limit=5"]
 
 @pytest.fixture(scope="module")
 def jetons(api):
-    return {r: api.login(r)
+    """Un jeton par role, forge sans passer par le mot de passe.
+
+    Ces tests eprouvent l'autorisation, pas l'authentification : les faire
+    dependre de `.env` les rendait solidaires d'un detail sans rapport (voir
+    `_Client.jeton`)."""
+    return {r: api.jeton(r)
             for r in ("mohamed", "analyst", "responsable", "client")}
 
 
@@ -57,7 +64,7 @@ def _dossier_ouvert_du_client(api, jetons):
     pytest.skip("aucun dossier ouvert pour le client de demonstration")
 
 
-def test_dashboard_ecrit_avec_le_jeton_csrf(api, jetons):
+def test_dashboard_ecrit_avec_le_jeton_csrf(api_http, api, jetons):
     """update_alert() du dashboard doit franchir le middleware CSRF.
 
     Il envoyait ses PATCH sans jeton CSRF : 403 systematique, et ni la
@@ -227,18 +234,18 @@ def test_alerte_d_un_tiers_invisible_au_client(api, jetons):
 
 
 # ── Cycle de vie du jeton ────────────────────────────────────
-def test_jeton_invalide_apres_deconnexion(api):
-    token = api.login("analyst")
+def test_jeton_invalide_apres_deconnexion(api, compte_connexion):
+    nom, mdp = compte_connexion
+    token = api.login(nom, mdp)
     assert api.get("/stats", token=token).status_code == 200
     assert api.post("/api/auth/logout", token=token).status_code == 200
     assert api.get("/stats", token=token).status_code == 401, \
         "le jeton reste valable apres deconnexion"
 
 
-def test_refresh_non_rejouable(api):
-    from conftest import COMPTES
-    r = api.post("/api/auth/login",
-                 {"username": "analyst", "password": COMPTES["analyst"]})
+def test_refresh_non_rejouable(api, compte_connexion):
+    nom, mdp = compte_connexion
+    r = api.post("/api/auth/login", {"username": nom, "password": mdp})
     refresh = r.json()["refresh_token"]
     assert api.post("/api/auth/refresh", {"refresh_token": refresh}).status_code == 200
     assert api.post("/api/auth/refresh", {"refresh_token": refresh}).status_code == 401
@@ -262,11 +269,9 @@ def test_entetes_de_securite_presents(api):
             "content-security-policy", "referrer-policy"} <= entetes
 
 
-def test_cors_refuse_origine_inconnue(api):
-    import requests
-    from conftest import API_URL
-
-    r = requests.options(f"{API_URL}/api/auth/login", timeout=5, headers={
+def test_cors_refuse_origine_inconnue(api_http):
+    """Sur un vrai serveur : un preflight ne traverse pas TestClient."""
+    r = api_http.http.options(f"{api_http._prefixe}/api/auth/login", timeout=5, headers={
         "Origin": "http://evil.com", "Access-Control-Request-Method": "POST"})
     assert "access-control-allow-origin" not in {k.lower() for k in r.headers}
 
@@ -308,26 +313,27 @@ def test_tentative_refusee_tracee(api, jetons):
     assert _dernieres(api, jetons, "consultation_refusee")[0]["acteur"] == "client"
 
 
-def test_connexion_et_deconnexion_tracees(api, jetons):
-    token = api.login("analyst")
-    assert _dernieres(api, jetons, "login_reussi")[0]["acteur"] == "analyst"
+def test_connexion_et_deconnexion_tracees(api, jetons, compte_connexion):
+    nom, mdp = compte_connexion
+    token = api.login(nom, mdp)
+    assert _dernieres(api, jetons, "login_reussi")[0]["acteur"] == nom
     api.post("/api/auth/logout", token=token)
-    assert _dernieres(api, jetons, "deconnexion")[0]["acteur"] == "analyst"
+    assert _dernieres(api, jetons, "deconnexion")[0]["acteur"] == nom
 
 
-def test_echec_de_connexion_trace_avec_motif(api, jetons):
-    api.post("/api/auth/login", {"username": "analyst", "password": "MauvaisMotDePasse1"})
+def test_echec_de_connexion_trace_avec_motif(api, jetons, compte_connexion):
+    nom, _ = compte_connexion
+    api.post("/api/auth/login", {"username": nom, "password": "MauvaisMotDePasse1"})
     e = _dernieres(api, jetons, "login_echoue")[0]
-    assert e["cible"] == "analyst" and "mot de passe" in e["details"]
+    assert e["cible"] == nom and "mot de passe" in e["details"]
 
 
 # ── Corrections du diagnostic complet (rapport, section 27) ──
-def test_refresh_refuse_apres_deconnexion(api):
+def test_refresh_refuse_apres_deconnexion(api, compte_connexion):
     """Le jeton de rafraichissement survivait au logout : il donnait de
     nouveaux acces pendant 24 h."""
-    from conftest import COMPTES
-
-    r = api.post("/api/auth/login", {"username": "analyst", "password": COMPTES["analyst"]})
+    nom, mdp = compte_connexion
+    r = api.post("/api/auth/login", {"username": nom, "password": mdp})
     acces, refresh = r.json()["access_token"], r.json()["refresh_token"]
     assert api.post("/api/auth/logout", token=acces).status_code == 200
     assert api.post("/api/auth/refresh", {"refresh_token": refresh}).status_code == 401

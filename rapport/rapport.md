@@ -45,6 +45,7 @@
 33. [Test du contrat de communication front ↔ API](#33-test-du-contrat-de-communication-front--api)
 34. [Audit des mécanismes de sécurité : cinq défauts, quatre corrigés ici](#34-audit-des-mécanismes-de-sécurité--cinq-défauts-quatre-corrigés-ici)
 35. [La confirmation de réinitialisation n'avait jamais abouti](#35-la-confirmation-de-réinitialisation-navait-jamais-abouti)
+36. [La suite de tests ne dépend plus d'un serveur lancé](#36-la-suite-de-tests-ne-dépend-plus-dun-serveur-lancé)
 
 ---
 
@@ -4440,3 +4441,105 @@ Distinguer les deux demanderait de ne plus laisser une exception traverser
 front pourrait présenter comme une erreur du serveur plutôt que comme son absence. Tant que
 ce n'est pas fait, le premier réflexe devant ce message doit être de **lire le journal de
 l'API**, et non de vérifier qu'elle est démarrée.
+
+---
+
+## 36. La suite de tests ne dépend plus d'un serveur lancé
+
+### 36.1 Un quart de la suite était inerte, sans que rien ne le signale
+
+Le constat est venu d'un hasard : l'API s'était arrêtée d'elle-même entre deux séances, et
+la suite est passée de 301 réussis à **262 réussis et 87 ignorés — sans un seul échec**.
+
+C'est la pire forme de défaut dans une suite de tests : elle ne ment pas, elle se tait.
+`pytest -q` affiche une ligne verte, et il faut lire le décompte pour voir que **25 % des
+tests n'ont rien vérifié**. En intégration continue, où aucun service n'est démarré, c'était
+l'état permanent : le workflow `tests` était vert en prouvant un quart de moins qu'il n'y
+paraissait.
+
+Deux conséquences se sont par ailleurs matérialisées pendant ces séances :
+
+1. **Le serveur pouvait porter un autre code que les sources.** C'est arrivé deux fois : un
+   correctif était « vérifié » contre un processus démarré avant lui. Il a fallu lancer une
+   seconde API sur le port 8011 pour éprouver le code réel.
+2. **La suite dépendait de `.env`.** Quarante-cinq tests se connectaient en `analyst` ; une
+   réinitialisation faite depuis l'interface désynchronisait le mot de passe, et ces
+   quarante-cinq tests tombaient en 429, le verrou anti-force brute s'ajoutant à l'échec
+   initial (sections 29.4 et 35.6). Un détail étranger au code testé rougissait un sixième
+   de la suite.
+
+### 36.2 La correction : porter l'application en mémoire
+
+`TestClient` exécute l'application dans le processus de test, sans ouvrir de socket. Le
+procédé était déjà employé dans `test_durcissement_jetons.py` (section 34.7) ; il a suffi de
+le remonter dans **la fixture `api` de `conftest.py`**, que quatre fichiers partagent. Les
+corps de test n'ont pas bougé : la fixture rend un objet de même surface.
+
+```python
+with TestClient(app, base_url="http://localhost") as http:
+    yield _Client(http, prefixe="")
+```
+
+Le gestionnaire de contexte déclenche le cycle de vie — base et modèle — sans quoi `/alerts`
+et `/stats` répondraient 500.
+
+**Deux fixtures, parce que deux besoins.** `TestClient` n'ouvre aucune socket : il ne peut
+donc pas éprouver ce qui tient au transport — préflight CORS réel, résolution IPv4/IPv6, API
+effectivement joignable. Ces tests-là gardent un vrai serveur, via une fixture `api_http`
+qui conserve l'ancien comportement et s'ignore si rien n'écoute. La frontière est explicite
+plutôt que subie.
+
+### 36.3 Ne plus faire dépendre l'autorisation de l'authentification
+
+Les tests d'autorisation vérifient *qui a le droit de quoi*, pas la vérification d'un mot de
+passe. Les faire passer par une connexion réelle les rendait solidaires de `.env`.
+
+La fixture rend désormais un jeton forgé directement :
+
+```python
+def jeton(self, user: str) -> str:
+    compte = _USERS.get(user)
+    return create_access_token(user, compte["role"])
+```
+
+Ce n'est pas un contournement. Depuis la section 27.2, **le rôle est relu dans le registre à
+chaque requête** : un jeton forgé ici vaut exactement celui qu'une connexion rendrait, et
+tout ce que le jeton prétend par ailleurs est ignoré.
+
+Les quelques tests qui éprouvent réellement l'authentification — jeton invalidé après
+déconnexion, rafraîchissement non rejouable, connexion et déconnexion tracées, échec tracé
+avec son motif — passent sur un **compte jetable** créé par la session avec un mot de passe
+qu'elle tire elle-même, et détruit ensuite. Même procédé pour le test qui vérifiait que les
+refus de réinitialisation ne verrouillent pas la connexion.
+
+### 36.4 Résultats
+
+| | Avant | Après |
+|---|---|---|
+| **Sans serveur** (l'état de l'intégration continue) | 262 réussis, **87 ignorés**, 1 échec | **328 réussis**, 21 ignorés, 1 échec |
+| **Avec le serveur** | 301 réussis, 5 échecs, **44 erreurs** | **349 réussis, 1 échec, 0 ignoré** |
+
+**66 tests** sont passés d'ignorés en silence à réellement exécutés, et le résultat est
+stable d'une exécution à l'autre. Les 21 ignorés restants sans serveur sont les seuls tests
+de transport, qui en ont légitimement besoin.
+
+L'unique échec est `test_comptes_par_defaut`, dont c'est précisément le rôle : il compare
+`.env` au registre et signale la divergence des comptes `analyst` et `client`. Il doit
+rester rouge tant qu'elle dure — c'est le seul test de la suite que `.env` concerne encore.
+
+### 36.5 Trois pièges rencontrés, et ce qu'ils apprennent
+
+- **`TestClient` se présente sous l'adresse `testclient`.** Les compteurs anti-force brute
+  et anti-réinitialisation sont indexés par adresse et persistés dans `data/security.db` :
+  les fixtures qui les remettent à zéro ne connaissaient que `127.0.0.1` et `::1`, de sorte
+  que les tests de réinitialisation répondaient 429 dès leur première exécution réelle. Un
+  compteur partagé entre les tests et l'application doit être remis à zéro pour **toutes**
+  les adresses que l'un comme l'autre peuvent présenter.
+- **Python 3.9 évalue les annotations à la définition.** `str | None` dans la signature
+  d'une méthode faisait échouer la collecte entière avec `TypeError: unsupported operand
+  type(s) for |`. `from __future__ import annotations` suffit, mais l'erreur ne désigne pas
+  sa cause.
+- **Des tests jusque-là ignorés ne sont pas des tests qui passent.** Les douze tests HTTP de
+  `test_reset_mdp.py` ont échoué à leur première exécution véritable. Ils n'étaient pas
+  cassés par la migration : ils n'avaient simplement jamais tourné. C'est la même leçon
+  qu'en section 35.3 — un chemin non éprouvé n'est pas un chemin qui fonctionne.

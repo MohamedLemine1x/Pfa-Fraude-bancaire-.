@@ -1,5 +1,9 @@
 """Configuration commune aux tests FraudScore."""
 
+# Python 3.9 evalue les annotations a la definition : `str | None` y
+# echouerait sans ce report.
+from __future__ import annotations
+
 import sys
 import time
 from pathlib import Path
@@ -46,36 +50,97 @@ def api_requise():
 
 @pytest.fixture(scope="session")
 def api():
-    """Client HTTP authentifie contre l'API, ou skip si elle ne tourne pas."""
+    """Client authentifie contre l'application, portee en memoire.
+
+    Ces tests interrogeaient un serveur lance a cote. Deux consequences, toutes
+    deux constatees :
+
+    1. **En integration continue, aucun service ne tourne** : les 87 tests
+       concernes etaient ignores en silence, et le workflow restait vert en
+       prouvant un quart de moins qu'il n'y paraissait.
+    2. **Le serveur pouvait porter un autre code que les sources.** C'est arrive
+       deux fois : un correctif etait verifie contre un processus demarre avant
+       lui.
+
+    `TestClient` porte l'application dans le processus de test : le code
+    eprouve est toujours celui du depot, et rien n'a besoin d'etre demarre. Le
+    gestionnaire de contexte declenche le cycle de vie (base, modele), sans quoi
+    `/alerts` et `/stats` repondraient 500.
+
+    Les tests qui eprouvent le *transport* lui-meme — preflight CORS reel,
+    resolution IPv4/IPv6, API joignable — gardent un vrai serveur et la fixture
+    `api_http` ci-dessous : TestClient n'ouvre aucune socket.
+    """
+    from fastapi.testclient import TestClient
+
+    from src.api.main import app
+
+    with TestClient(app, base_url="http://localhost") as http:
+        yield _Client(http, prefixe="")
+
+
+@pytest.fixture(scope="session")
+def api_http():
+    """Client contre un serveur reellement lance, ou skip. Pour les seuls tests
+    de transport, que TestClient ne peut pas eprouver."""
     import requests
 
     if not _service_up(f"{API_URL}/health"):
         pytest.skip(f"API non demarree sur {API_URL}")
+    with requests.Session() as s:
+        yield _Client(s, prefixe=API_URL)
 
-    class Client:
-        def __init__(self):
-            self.http = requests.Session()
 
-        def _csrf(self) -> str:
-            return self.http.get(f"{API_URL}/api/csrf-token", timeout=5).json()["csrf_token"]
+class _Client:
+    """Meme surface pour les deux transports : `TestClient` et `requests`."""
 
-        def post(self, path, json=None, token=None, methode="POST"):
-            headers = {"X-CSRF-Token": self._csrf()}
-            if token:
-                headers["Authorization"] = f"Bearer {token}"
-            return self.http.request(methode, f"{API_URL}{path}", json=json,
-                                     headers=headers, timeout=10)
+    def __init__(self, http, prefixe: str) -> None:
+        self.http = http
+        self._prefixe = prefixe
 
-        def get(self, path, token=None):
-            headers = {"Authorization": f"Bearer {token}"} if token else {}
-            return self.http.get(f"{API_URL}{path}", headers=headers, timeout=10)
+    def _url(self, path: str) -> str:
+        return f"{self._prefixe}{path}"
 
-        def login(self, user: str) -> str:
-            r = self.post("/api/auth/login", {"username": user, "password": COMPTES[user]})
-            assert r.status_code == 200, f"connexion {user} refusee : {r.status_code} {r.text}"
-            return r.json()["access_token"]
+    def _csrf(self) -> str:
+        return self.http.get(self._url("/api/csrf-token")).json()["csrf_token"]
 
-    return Client()
+    def post(self, path, json=None, token=None, methode="POST"):
+        headers = {"X-CSRF-Token": self._csrf()}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return self.http.request(methode, self._url(path), json=json, headers=headers)
+
+    def get(self, path, token=None):
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return self.http.get(self._url(path), headers=headers)
+
+    def jeton(self, user: str) -> str:
+        """Jeton d'acces pour ce compte, sans passer par le mot de passe.
+
+        Les tests d'autorisation eprouvent qui a le droit de quoi, pas la
+        verification du mot de passe. Les faire dependre de `.env` les rendait
+        solidaires d'un detail sans rapport : une reinitialisation faite depuis
+        l'interface desynchronisait `.env` et **45 tests tombaient en 429**, le
+        verrou anti-force brute s'ajoutant a l'echec initial (sections 29.4 et
+        35.6). Le role vient du registre a chaque requete depuis la section
+        27.2 : un jeton forge ici vaut exactement celui qu'une connexion
+        rendrait.
+
+        Les quelques tests qui eprouvent la connexion elle-meme appellent
+        `login`, sur un compte jetable.
+        """
+        from src.api.security import _USERS, create_access_token
+
+        compte = _USERS.get(user)
+        assert compte, f"compte absent du registre : {user}"
+        return create_access_token(user, compte["role"])
+
+    def login(self, user: str, mot_de_passe: str | None = None) -> str:
+        """Connexion reelle. Reservee aux tests qui eprouvent l'authentification."""
+        r = self.post("/api/auth/login",
+                      {"username": user, "password": mot_de_passe or COMPTES[user]})
+        assert r.status_code == 200, f"connexion {user} refusee : {r.status_code} {r.text}"
+        return r.json()["access_token"]
 
 
 def compte_du_registre(role: str, user: str) -> str:
@@ -90,6 +155,32 @@ def compte_du_registre(role: str, user: str) -> str:
     if any(p["username"] == user for p in PROFILS_INITIAUX):
         return user
     return next(p["username"] for p in PROFILS_INITIAUX if p["role"] == role)
+
+
+@pytest.fixture(scope="session")
+def compte_connexion():
+    """Compte jetable avec un mot de passe connu, pour eprouver la connexion.
+
+    Les tests d'authentification se connectaient en `analyst`, avec le mot de
+    passe lu dans `.env`. Une reinitialisation faite depuis l'interface — ce que
+    l'application permet et que l'on a fait deux fois — desynchronisait les deux
+    et rougissait la suite, pour une raison etrangere au code teste. Un compte
+    cree et detruit par la session ne depend de rien.
+    """
+    import secrets
+
+    from src.api.security import _users, hash_password
+
+    nom = f"test_auth_{secrets.token_hex(4)}"
+    mdp = f"MdpDeTest{secrets.token_hex(6)}"
+    _users.create(nom, hash_password(mdp), "analyst", analyst_name="T.Test")
+    try:
+        yield nom, mdp
+    finally:
+        _users.delete(nom)
+        from src.api.security import clear_login_attempts
+        for ip in ("127.0.0.1", "::1", "localhost", "testclient"):
+            clear_login_attempts(ip, nom)
 
 
 @pytest.fixture

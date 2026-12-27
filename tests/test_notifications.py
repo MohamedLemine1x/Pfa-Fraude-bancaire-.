@@ -212,7 +212,7 @@ def accuses(api):
         return api.post("/api/notifications/reads",
                         {"lues": lues or {}, "non_lues": non_lues or []}, token=jeton)
 
-    jeton = api.login("analyst")
+    jeton = api.jeton("analyst")
     deja = api.get("/api/notifications/reads", token=jeton).json()["lues"]
     _poser(jeton, non_lues=deja)
     yield jeton, _poser
@@ -225,7 +225,7 @@ def test_api_accuse_survit_a_une_nouvelle_session(api, accuses):
     """Le defaut corrige : l'etat de lecture ne vivait que dans la session."""
     jeton, poser = accuses
     assert poser(jeton, lues={"ALT-T:v1": "ALT-T"}).status_code == 200
-    autre_session = api.login("analyst")
+    autre_session = api.jeton("analyst")
     assert "ALT-T:v1" in api.get("/api/notifications/reads", token=autre_session).json()["lues"]
 
 
@@ -239,7 +239,7 @@ def test_api_accuses_cloisonnes_par_compte(api, accuses):
     """Un compte ne doit jamais voir ni modifier l'etat d'un autre."""
     jeton, poser = accuses
     poser(jeton, lues={"ALT-CLOISON:v1": "ALT-CLOISON"})
-    jeton_client = api.login("client")
+    jeton_client = api.jeton("client")
     assert "ALT-CLOISON:v1" not in api.get("/api/notifications/reads",
                                            token=jeton_client).json()["lues"]
 
@@ -268,7 +268,7 @@ def test_api_auteur_d_une_modification_n_est_pas_renotifie(api, accuses):
         assert attendue in lues, "l'auteur devrait avoir l'accuse sur la version qu'il vient d'ecrire"
 
         # Mais seulement lui : un autre analyste doit encore y etre sollicite.
-        autre = api.login("mohamed")
+        autre = api.jeton("mohamed")
         assert attendue not in api.get("/api/notifications/reads", token=autre).json()["lues"]
     finally:
         api.post(f"/alerts/{aid}", {"comment": avant}, token=jeton, methode="PATCH")
