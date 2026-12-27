@@ -42,6 +42,7 @@ from src.api.schemas import (
     StatsResponse,
 )
 from src.api import reset_mdp
+from src.api.courriel import Messagerie
 from src.api.reset_mdp import ServiceReinitialisation
 from src.api.authz import (peut_voir_donnees_globales, alerte_visible,
                            filtrer_transactions, filtrer_alertes, peut,
@@ -94,6 +95,7 @@ from src.api.security import (
     record_failed_login,
     verifier_a_temps_constant,
     set_user_password,
+    get_user_email,
     request_fingerprint,
     require_role,
     revoke_token,
@@ -654,6 +656,54 @@ _reset = ServiceReinitialisation(
     registre=_USERS, enregistrer=set_user_password,
 )
 
+# Canal de remise du code. Inactif tant que `FRAUDSCORE_SMTP_HOTE` n'est pas
+# renseigne : le code retombe alors dans le terminal, comme avant, afin que la
+# demonstration tienne sur une machine sans acces SMTP.
+_messagerie = Messagerie()
+
+
+def _journaliser_code(username: str, code: str) -> None:
+    """Affiche le code dans le terminal du serveur.
+
+    Reste le canal de secours quand la messagerie est inactive ou que le compte
+    n'a pas d'adresse enregistree. Sans cela, activer la messagerie a moitie
+    -- un hote configure, mais un compte sans adresse -- rendrait la
+    reinitialisation impossible sans aucune trace exploitable.
+    """
+    log.warning(
+        "\n%s\n  CODE DE REINITIALISATION\n  compte : %s\n  code   : %s\n"
+        "  valide : %d minutes\n%s",
+        "=" * 46, username, code, reset_mdp.CODE_TTL // 60, "=" * 46,
+    )
+
+
+def _remettre_code(username: str, code: str, adresse: str) -> None:
+    """Envoie le code, hors de la boucle d'evenements.
+
+    `smtplib` est bloquant : appele directement dans la coroutine de la route,
+    il immobiliserait tout le serveur le temps de la poignee de main TLS. Cette
+    fonction est donc confiee a un fil d'execution, et son resultat ne part
+    qu'au journal -- la reponse HTTP est deja rendue.
+    """
+    envoi = _messagerie.envoyer_code(adresse, code, reset_mdp.CODE_TTL // 60)
+    if envoi.envoye:
+        # L'adresse n'est pas journalisee en entier : le journal est consulte
+        # par les administrateurs, l'adresse appartient au client.
+        log.info("Code de reinitialisation remis par courriel (compte=%s, %s)",
+                 username, _masquer(adresse))
+    else:
+        log.warning("Envoi du code impossible (compte=%s) : %s — repli sur le "
+                    "terminal", username, envoi.motif)
+        _journaliser_code(username, code)
+
+
+def _masquer(adresse: str) -> str:
+    """`client@example.com` devient `c****@example.com`."""
+    local, _, domaine = adresse.partition("@")
+    if not domaine:
+        return "adresse malformee"
+    return f"{local[:1]}{'*' * max(len(local) - 1, 1)}@{domaine}"
+
 # Reponse unique, quel que soit le compte vise. Annoncer « compte inconnu »
 # ferait de cette page un annuaire des comptes, et « reserve aux clients »
 # revelerait le role de chacun.
@@ -692,12 +742,24 @@ async def reset_demander(body: ResetDemandeRequest, request: Request):
           details={"accepte": resultat.accepte, "motif": resultat.motif})
 
     if resultat.accepte:
-        # Seule trace du code : le terminal de l'administrateur du serveur.
-        log.warning(
-            "\n%s\n  CODE DE REINITIALISATION\n  compte : %s\n  code   : %s\n"
-            "  valide : %d minutes\n%s",
-            "=" * 46, username, resultat.code, reset_mdp.CODE_TTL // 60, "=" * 46,
-        )
+        # `destination` applique la redirection de demonstration quand elle est
+        # configuree : le code part alors meme si le compte n'a pas d'adresse.
+        adresse = _messagerie.destination(get_user_email(username))
+        if _messagerie.active and adresse:
+            # En tache de fond : la reponse part tout de suite, et elle est
+            # ainsi rendue dans le meme delai qu'un compte inconnu. Attendre
+            # l'envoi ferait de la duree de reponse un indicateur de
+            # l'existence du compte, ce que la reponse neutre s'emploie
+            # precisement a taire.
+            asyncio.create_task(
+                asyncio.to_thread(_remettre_code, username, resultat.code,
+                                  adresse))
+        else:
+            motif = ("messagerie non configuree" if not _messagerie.active
+                     else "aucune adresse enregistree pour ce compte")
+            log.warning("Remise par courriel impossible (%s) — repli sur le "
+                        "terminal", motif)
+            _journaliser_code(username, resultat.code)
     else:
         record_failed_reset(ip, username)
         log.warning("Demande de reinitialisation sans suite (%s)", resultat.motif)

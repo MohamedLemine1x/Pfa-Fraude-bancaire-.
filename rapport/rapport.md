@@ -5412,3 +5412,355 @@ vit la propriété. Le HTML rendu par le serveur ne dit rien de ce que le
 navigateur en fait, et la lecture d'un code tiers n'est une preuve que si l'on
 a identifié le bon chemin de code. L'utilisateur, lui, mesurait au bon
 endroit — il a fallu deux allers-retours pour l'écouter.
+
+## 45. Le code de réinitialisation est enfin remis à son destinataire
+
+### 45.1 La pièce qui manquait
+
+La section 28 avait doté la réinitialisation de mot de passe de tout ce qu'une
+procédure sérieuse demande : code à six chiffres tiré de `secrets`, durée de vie
+de dix minutes, usage unique, plafond de cinq essais, délai entre deux demandes,
+et une réponse strictement identique quel que soit le compte visé, pour que la
+page ne devienne pas un annuaire des comptes.
+
+Une seule pièce manquait, et elle était signalée comme telle dans l'en-tête du
+module :
+
+> Le code est **affiché dans le terminal du serveur**, à la place de l'envoi par
+> SMS ou courriel qu'un déploiement réel utiliserait.
+
+Le défaut n'est pas théorique. Le terminal du serveur est l'écran de
+l'administrateur ; le client, lui, n'y a aucun accès. La procédure était donc
+complète et inutilisable à la fois : pour l'éprouver, il fallait être
+simultanément le client qui demande et l'administrateur qui lit. L'utilisateur
+l'a formulé directement — *« si je veux que le code sera envoyé à mon mail »*.
+
+### 45.2 Où ranger l'adresse
+
+Le registre des comptes (`src/db/user_store.py`) ne portait aucune adresse. Il a
+fallu une colonne, et c'est là qu'une difficulté s'est présentée, que le schéma
+versionné de la section 42 rendait visible.
+
+`PRAGMA user_version` est un compteur **par fichier**, et `security.db` est
+ouvert par trois magasins : `SecurityStore`, `SessionStore` et `UserStore`. La
+numérotation des migrations leur est donc commune, alors que chacun déclare la
+sienne. Deux pièges en découlaient :
+
+1. Déclarer la nouvelle migration sous le numéro 1 — numéro libre du point de
+   vue de `UserStore`, qui n'en avait aucune — l'aurait rendue **inapplicable** :
+   la base était déjà en version 1, posée par `SecurityStore`, et `appliquer`
+   saute tout numéro inférieur ou égal à la version courante. La colonne n'aurait
+   jamais été créée, sans la moindre erreur.
+2. Déclarer la migration chez `SecurityStore`, propriétaire historique du
+   compteur, l'aurait fait échouer sur une base neuve : ce magasin est instancié
+   le premier (`security.py:247`), avant que `UserStore` (ligne 770) ne crée la
+   table `users`. Un `ALTER TABLE users` s'y serait heurté à *« no such
+   table »*.
+
+La migration porte donc le numéro **2** et vit chez `UserStore`, avec le
+commentaire qui explique pourquoi la prochaine migration de `security.db`
+portera le numéro 3 quel que soit le magasin qui la déclare :
+
+```python
+class UserStore:
+    MIGRATIONS = [
+        (2, "adresse de remise du code de reinitialisation",
+         ajouter_colonne("users", "email", "TEXT DEFAULT ''")),
+    ]
+```
+
+Vérification sur la base de développement, qui précédait la fonctionnalité :
+
+```
+users colonnes : [..., 'email', ...]
+PRAGMA user_version : 1 -> 2
+SELECT username, role, email, active FROM users;
+  mohamed|admin||1      analyst|analyst||1
+  responsable|...||1    client|client||1
+```
+
+Les quatre comptes ont survécu, empreintes comprises. Un test rejoue ce cas
+exact — table `users` d'avant, `user_version` à 1 — et vérifie que la colonne
+apparaît sans que le compte existant soit touché.
+
+### 45.3 Une adresse ne s'invente pas
+
+L'amorçage depuis `.env` suit la règle établie pour les mots de passe, à une
+différence près. Un mot de passe absent est **généré** et écrit dans `.env` ;
+une adresse absente ne peut pas l'être — on ne fabrique pas une boîte aux
+lettres. Le compte reste donc sans adresse, et le code retombe dans le terminal.
+
+L'invariant de la section sur l'amorçage vaut ici aussi, et il est testé :
+`.env` sert à **créer** un compte absent, jamais à redéfinir un compte existant.
+Une adresse changée depuis l'interface survit au redémarrage.
+
+Cet invariant, correct, ouvrait cependant un piège, repéré avant livraison. Les
+quatre comptes de démonstration **existent déjà** : poser
+`FRAUDSCORE_EMAIL_CLIENT` dans `.env` serait donc resté sans aucun effet sur
+eux, et la réinitialisation aurait continué d'écrire le code dans le seul
+terminal — sans erreur, sans avertissement, exactement le défaut que cette
+section corrige. Il manquait un moyen de poser l'adresse d'un compte en place.
+D'où `src/definir_email.py` :
+
+```
+$ python -m src.definir_email
+compte         role         adresse de remise
+------------------------------------------------------------
+analyst        analyst      — non concerne, passe par Supervision
+client         client       — aucune : le code reste dans le terminal
+mohamed        admin        — non concerne, passe par Supervision
+responsable    responsable  — non concerne, passe par Supervision
+```
+
+La commande refuse une adresse malformée, un compte inconnu, et un rôle qui ne
+reçoit pas de code. Ce dernier refus n'est pas un simple avertissement :
+enregistrer une adresse sur un compte d'analyste laisserait croire que la
+réinitialisation en libre-service lui est ouverte, alors que la section 28 la
+réserve aux clients.
+
+### 45.4 Le canal de remise
+
+`src/api/courriel.py` ne connaît ni FastAPI, ni le registre, ni la route : il
+reçoit une adresse et un code, et rend un `Envoi` qui dit ce qui s'est passé. Il
+se teste donc sans serveur et sans serveur SMTP, en lui passant un transport
+factice — même principe que `reset_mdp.py`, pour la même raison.
+
+Quatre décisions méritent d'être relevées.
+
+**TLS non négociable.** Le port décide du mode : 465 ouvre en TLS implicite,
+tout autre port exige `STARTTLS`. Il n'y a pas de variable pour s'en passer ;
+sans chiffrement, le code *et* le mot de passe SMTP circuleraient en clair.
+
+**Aucun lien dans le message.** Le courriel ne nomme pas le compte et ne porte
+aucune URL. Il était d'abord en texte seul ; la section 45.9 lui a ajouté une
+version mise en page, sans rien changer à cette règle. Rien à cliquer, donc rien à imiter dans un
+courriel contrefait — et un message qui prévient que *« personne ne vous
+demandera jamais ce code »* ne peut pas, lui-même, demander de cliquer.
+
+**L'envoi ne lève jamais.** Il rend son motif d'échec, parce que l'appelant est
+une tâche de fond où une exception passerait inaperçue.
+
+**Un échec n'est pas rendu au demandeur.** Le distinguer d'un succès
+révélerait qu'une adresse est enregistrée pour ce compte, ce que la réponse
+neutre de la section 28 s'emploie précisément à taire. L'échec part au journal,
+pour l'administrateur, avec l'adresse masquée (`c****@example.com`) : le journal
+est lu par les administrateurs, l'adresse appartient au client.
+
+### 45.5 Pourquoi l'envoi est en tâche de fond
+
+`smtplib` est bloquant. Appelé directement dans la coroutine de la route, il
+aurait immobilisé le serveur entier le temps de la poignée de main TLS — une
+seconde ou deux, pour tout le monde.
+
+Mais la raison décisive est ailleurs. Attendre l'envoi aurait fait de la
+**durée de réponse** un indicateur de l'existence du compte : quelques
+millisecondes pour un compte inconnu, deux secondes pour un client dont le code
+part réellement. La réponse neutre aurait été contredite par son propre délai.
+L'envoi est donc confié à un fil d'exécution et la réponse part immédiatement,
+identique dans les deux cas :
+
+```python
+asyncio.create_task(
+    asyncio.to_thread(_remettre_code, username, resultat.code, adresse))
+```
+
+### 45.6 Le terminal reste, en repli
+
+L'affichage dans le terminal n'a pas été supprimé : il devient le canal de
+secours. Il sert quand la messagerie n'est pas configurée — une soutenance hors
+ligne, une machine sans accès SMTP — et quand le compte n'a pas d'adresse
+enregistrée. Sans ce repli, une messagerie configurée à moitié aurait rendu la
+réinitialisation impossible sans aucune trace exploitable.
+
+C'est aussi ce qui fait que `FRAUDSCORE_SMTP_HOTE` absent ne casse rien : le
+dépôt se clone et se démontre comme avant.
+
+### 45.7 « Toujours à la même boîte »
+
+L'utilisateur a demandé ensuite que le code parte **toujours** à une adresse
+unique. Poser cette adresse sur le compte `client` y suffisait presque — c'est
+le seul rôle éligible, donc le seul à recevoir un code — mais « toujours » ne
+tenait pas tout à fait : un second compte client ajouté pour la démonstration
+aurait renvoyé le sien dans le terminal, et un compte sans adresse également.
+
+D'où une variable qui détourne tous les codes vers une seule boîte, quel que
+soit le compte visé :
+
+```bash
+FRAUDSCORE_EMAIL_REDIRECTION=demonstration@example.com
+```
+
+Trois décisions en découlent.
+
+**La redirection est appliquée dans l'envoi**, et pas seulement chez l'appelant :
+un appel qui ignorerait `destination()` ne doit pas pouvoir la contourner. Un
+test l'éprouve en passant directement une autre adresse à `envoyer_code`.
+
+**Elle vaut même sans adresse de compte.** Sinon « tous les codes » n'en serait
+pas tout à fait un, et c'est précisément le cas de la mise en service : la
+redirection est posée avant qu'aucune adresse ne soit enregistrée. Un test de
+bout en bout rejoue ce scénario sur la vraie route.
+
+**Une valeur malformée est ignorée, bruyamment, au lieu d'être retenue.**
+Retenue, elle ferait échouer *tous* les envois, alors qu'ignorée elle laisse
+chaque code suivre l'adresse de son compte. Le second comportement dégrade, le
+premier casse.
+
+Reste que ce dispositif remettrait, en production, un code valable pour le
+compte d'autrui à un tiers. Il est donc annoncé au démarrage **et rappelé à
+chaque envoi** — un serveur qui tourne depuis des jours a fait défiler son
+message d'amorçage depuis longtemps :
+
+```
+WARNING Redirection active : TOUS les codes de reinitialisation partiront a
+        <adresse>, quel que soit le compte. Dispositif de demonstration —
+        a retirer de tout deploiement reel.
+```
+
+Un avertissement qui ne paraît qu'une fois, au démarrage, n'avertit personne.
+
+### 45.8 Vérification
+
+Cinquante-neuf tests ont été ajoutés, répartis sur deux fichiers.
+
+`tests/test_adresse_remise.py` (16) porte sur le stockage et sur la
+commande, sur une base
+temporaire : la suite ne touche jamais `data/security.db`, donc jamais un compte
+du dépôt. Base neuve, migration d'une base existante, non-rejeu de la migration,
+amorçage depuis l'environnement puis depuis `.env`, adresse non inventée,
+amorçage qui n'écrase pas une adresse choisie, pose et retrait, puis les
+quatre refus de la commande et son affichage d'état.
+
+`tests/test_courriel.py` (43) porte sur le canal. Configuration inactive sans
+hôte, identifiant SMTP comme expéditeur par défaut, authentification facultative
+pour un relais local. Forme de l'adresse, dont le refus d'un saut de ligne —
+par lequel on injecterait un en-tête, un `Bcc` vers un tiers par exemple.
+Contenu du message. Redirection : elle l'emporte sur l'adresse du compte,
+vaut sans adresse, ne se contourne pas, s'annonce au démarrage et se rappelle
+à chaque envoi, et une valeur malformée est ignorée sans être fatale.
+Session refermée même lorsque l'envoi échoue, sans quoi un
+descripteur fuirait à chaque panne. Trois pannes distinctes rendues et non
+levées, dont l'authentification refusée, cas le plus fréquent avec Gmail quand
+un mot de passe de compte est employé au lieu d'un mot de passe d'application.
+
+Deux de ces tests traversent la **vraie route**, avec le vrai service de
+réinitialisation et le vrai registre ; seul le transport SMTP est doublé, rien
+ne sort de la machine. Le premier vérifie que le code part à l'adresse
+enregistrée du compte et que le code de l'objet est bien celui du corps. Le
+second compare la réponse rendue pour un client servi et pour un compte
+inexistant : même statut, même texte, et le nom soumis n'apparaît nulle part.
+
+La confirmation n'est volontairement pas appelée depuis ces deux tests : elle
+changerait pour de bon le mot de passe du compte `client` du dépôt. Elle reste
+éprouvée sur un registre factice dans `test_reset_mdp.py`.
+
+Les tests de route ont d'abord souffert d'un défaut d'isolation, apparu à la
+troisième exécution consécutive de la suite : un `429 Too Many Requests` là où
+le test attendait `200`. La cause n'était pas dans le code mais dans les tests
+eux-mêmes. Les compteurs de verrouillage de la réinitialisation vivent **en
+base**, donc ils survivent au processus de test ; et le délai de soixante
+secondes entre deux demandes faisait refuser la seconde exécution, ce que
+`record_failed_reset` comptabilisait. Au bout de cinq passages, le compte était
+verrouillé. Les tests partent désormais d'un service de réinitialisation neuf et
+remettent ces compteurs à zéro avant et après — et la suite a été rejouée trois
+fois de suite pour le vérifier, puisque c'est la répétition qui révélait le
+défaut.
+
+Au passage, ce service de test reçoit un `enregistrer` factice. Ces tests
+n'appellent jamais la confirmation, mais un service branché sur
+`set_user_password` pourrait, à la faveur d'une erreur de maintenance, changer
+pour de bon le mot de passe du compte `client` du dépôt.
+
+Un détail de méthode mérite d'être noté, parce qu'il aurait pu passer pour un
+défaut du code. Deux tests ont d'abord échoué sur `set_user_email`. La cause
+était dans le **double de test** : son `set_email` factice renvoyait
+`pose.setdefault(u, e) is None`, donc toujours `False`, puisque `setdefault`
+rend la valeur qu'il vient de poser. Le code vérifié était correct ; c'est la
+vérification qui mentait. Le double a été remplacé par une fonction explicite.
+
+Suite complète : **505 réussis, 0 échec**.
+
+### 45.9 La mise en page du message
+
+Le message partait en texte seul. Je l'avais justifié dans la section 45.4 — un
+courriel de sécurité n'a pas besoin de HTML — et cet argument reste vrai pour le
+*contenu*, mais il escamotait la question posée : un code de vérification est
+recopié à la main, et sa présentation décide du temps qu'on met à le lire.
+
+Le message est désormais en `multipart/alternative`, texte seul **puis** HTML.
+L'ordre est porteur de sens : le client affiche la dernière version qu'il sait
+rendre. Le texte seul n'est donc pas un résidu, c'est le recours — et il reste
+complet, testé comme tel.
+
+Le balisage HTML serait inexcusable dans une page web : tableaux imbriqués,
+styles en ligne, aucune feuille externe. Trois contraintes propres au courriel
+l'imposent.
+
+1. **Outlook rend le HTML par le moteur de Word**, qui ignore l'essentiel de la
+   mise en page moderne. D'où les tableaux plutôt que `flex` ou `grid`.
+2. **Gmail retire la balise `<style>`** dans plusieurs de ses interfaces. Un
+   style en ligne, lui, survit partout.
+3. **Aucune ressource distante.** Pas d'image, pas de police chargée : les
+   clients les bloquent par défaut, et surtout une image appelée à l'ouverture
+   signalerait au serveur que le message a été lu. Un test interdit `<img>`,
+   `<link>`, `url(` et `@import`.
+
+La palette est reprise de `frontend/src/styles/tokens.css`, pour que le courriel
+et l'application se ressemblent — crème `#f5f0e8`, carte blanche, accents or
+`#9a7a1c`. Une couleur du thème n'a **pas** été reprise : `--text-muted`
+(`#9a938b`) plafonne à 3,0:1 sur fond blanc, sous le seuil de 4,5:1 exigé pour
+du petit texte. Tout le texte secondaire emploie `#6b6560`, à 5,7:1.
+
+Le fond clair est déclaré par `color-scheme` : sans cette annonce, plusieurs
+clients inversent eux-mêmes les couleurs en mode sombre, ce qui donne un gris
+sale sur une palette chaude. Et comme la version texte, le HTML ne porte **aucun
+lien** et ne nomme pas le compte : un message qui prévient que personne ne
+demandera jamais ce code ne peut pas, lui-même, inviter à cliquer.
+
+Le rendu a été **mesuré, pas supposé** : le HTML a été ouvert dans un navigateur
+piloté et capturé à deux largeurs, 620 px et 400 px. C'est la leçon de la
+section 44, appliquée d'emblée cette fois — une propriété visuelle se vérifie en
+regardant, pas en relisant le balisage. La capture a d'ailleurs révélé un défaut
+que la lecture du code n'aurait pas signalé, traité juste en dessous.
+
+**Les accents.** Vu en grand, le message sautait aux yeux : « Reinitialisation »,
+« demande a reinitialiser », « telephone ». Les sources de ce dépôt sont en
+ASCII, convention que l'interface web suit aussi, et j'avais d'abord aligné le
+courriel dessus. C'était une erreur de cadrage : ce message est la seule prose
+qui quitte le système pour la boîte aux lettres d'un client, et du français sans
+accents y passe pour un défaut d'encodage. Le texte destiné au client est donc
+accentué, les commentaires du module restant en ASCII.
+
+L'encodage a été vérifié sur les octets qui partent réellement, et non sur
+l'objet Python : le message est reconstruit depuis `as_bytes()` et l'on y relit
+les accents de l'objet, du texte et du HTML. Un `charset` mal posé ne se verrait
+pas autrement qu'à la lecture, dans la boîte du destinataire.
+
+L'interface web, elle, reste non accentuée. La reprendre est un chantier à part,
+qui n'appartient pas à ce module, et je ne l'ai pas entamé sans qu'on me le
+demande — mais le défaut est réel et vaut d'être signalé ici.
+
+### 45.10 Ce qu'il reste à faire pour s'en servir
+
+Cinq variables dans `.env` pour la messagerie, puis une commande pour l'adresse
+du compte :
+
+```bash
+python -m src.definir_email client destinataire@example.com
+```
+
+Avec Gmail, le mot de passe doit être un **mot de passe d'application** — la
+validation en deux étapes doit être active, et un mot de passe de compte
+ordinaire est refusé par le serveur, avec un motif que le module nomme
+explicitement pour éviter de chercher du côté du réseau.
+
+L'API doit être **redémarrée** : les réglages SMTP sont lus une fois, au
+démarrage.
+
+**Ce que cette section retient.** Une procédure de sécurité complète à une pièce
+près peut être entièrement inutilisable, et le rapport le disait depuis la
+section 28 sans que cela remonte. Par ailleurs, un compteur de schéma partagé
+entre plusieurs magasins est un piège silencieux : le numéro qui paraît libre
+depuis l'un d'eux est déjà pris, et la migration est alors sautée sans erreur.
+La seule parade est de documenter la numérotation là où le prochain
+contributeur la lira — c'est-à-dire dans le code qui la déclare.

@@ -167,6 +167,38 @@ Joindre l'API par une adresse IPv6 **littérale** (`http://[::1]:8010`) répond 
 python -m src.verifier_env
 ```
 
+**Le code de réinitialisation part par courriel** dès que la messagerie est configurée. Cinq variables dans `.env`, plus l'adresse du compte :
+
+```bash
+FRAUDSCORE_SMTP_HOTE=smtp.gmail.com
+FRAUDSCORE_SMTP_PORT=587                      # 465 pour du TLS implicite
+FRAUDSCORE_SMTP_UTILISATEUR=expediteur@example.com
+FRAUDSCORE_SMTP_MDP=mot-de-passe-d-application
+FRAUDSCORE_SMTP_EXPEDITEUR="FraudGuard <expediteur@example.com>"
+```
+
+Les **guillemets** autour de `FRAUDSCORE_SMTP_EXPEDITEUR` ne sont pas décoratifs : `.env` est *sourcé* par le shell (`set -a && . ./.env`), pour qui `<` et `>` sont des redirections. Sans eux, le chargement échoue sur `parse error near \n` et aucune variable n'est posée.
+
+`.env` n'amorce une adresse qu'à la **création** d'un compte absent : les quatre comptes de démonstration existant déjà, l'adresse se pose par la commande dédiée, qui sert aussi d'état des lieux.
+
+```bash
+python -m src.definir_email                            # où partirait chaque code
+python -m src.definir_email client vous@example.com    # pose l'adresse
+python -m src.definir_email client --retirer           # la retire
+```
+
+Pour que **tous** les codes partent à une seule boîte, quel que soit le compte visé — commode en démonstration :
+
+```bash
+FRAUDSCORE_EMAIL_REDIRECTION=demonstration@example.com
+```
+
+Ce réglage l'emporte sur l'adresse des comptes et vaut même pour un compte qui n'en a aucune. Il remettrait, en production, un code valable pour le compte d'autrui à un tiers : il est donc annoncé au démarrage et rappelé à chaque envoi dans le journal, et doit rester absent de tout déploiement réel.
+
+Avec Gmail, `FRAUDSCORE_SMTP_MDP` doit être un **mot de passe d'application** (validation en deux étapes active) : un mot de passe de compte ordinaire est refusé par le serveur. Le chiffrement n'est pas optionnel — TLS implicite sur le port 465, `STARTTLS` partout ailleurs.
+
+Sans `FRAUDSCORE_SMTP_HOTE`, ou pour un compte sans adresse enregistrée, le code retombe dans le terminal du serveur comme auparavant : la démonstration tient sur une machine sans accès SMTP. Une adresse déjà enregistrée n'est jamais réécrite par `.env` au redémarrage suivant. Détails au rapport, section 45.
+
 Cela évite le piège classique : cinq tentatives avec une valeur périmée verrouillent le compte pour quinze minutes. Les plongements node2vec exigent `numpy<2` et s'installent à part avec `requirements-graph.txt` (voir le fichier).
 
 ## Tests

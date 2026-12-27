@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 
 from src.db.session_store import SessionStore, empreinte
 from src.db.security_store import SecurityStore
+from src.api.courriel import adresse_plausible
 from src.db.user_store import UserStore, RegistreUtilisateurs
 
 # ═══════════════════════════════════════════════════════════
@@ -802,6 +803,27 @@ def set_user_password(username: str, mot_de_passe: str) -> bool:
     if ok:
         _fermer_acces(username)
     return ok
+
+
+def set_user_email(username: str, email: str) -> bool:
+    """Pose l'adresse de remise du code de reinitialisation.
+
+    Les sessions ne sont **pas** fermees : l'adresse ne confere aucun droit et
+    n'intervient pas dans l'authentification. En revanche elle decide ou part un
+    code de reinitialisation, donc la modifier est un acte sensible -- c'est
+    l'appelant, cote interface de supervision, qui en journalise la trace
+    d'audit avec l'identite de celui qui la demande.
+    """
+    email = (email or "").strip()
+    if email and not adresse_plausible(email):
+        return False
+    return _users.set_email(username, email)
+
+
+def get_user_email(username: str) -> str:
+    """Adresse de remise du compte, chaine vide si aucune n'est enregistree."""
+    compte = _users.get(username)
+    return ((compte or {}).get("email") or "").strip()
 
 
 _bearer_scheme = HTTPBearer(auto_error=False)
