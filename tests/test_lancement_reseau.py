@@ -101,3 +101,41 @@ def test_un_port_occupe_echoue_franchement(ecoute):
     port = ecoute[0].getsockname()[1]
     with pytest.raises(OSError):
         creer_sockets(port)
+
+
+# ── Consequence du socket bi-pile sur le comptage par adresse ──
+
+
+@pytest.mark.parametrize("mappee,attendue", [
+    ("::ffff:127.0.0.1", "127.0.0.1"),
+    ("::ffff:192.168.1.7", "192.168.1.7"),
+    ("::ffff:10.0.0.1", "10.0.0.1"),
+])
+def test_une_ipv4_mappee_est_ramenee_a_sa_forme_ipv4(mappee, attendue):
+    """Sinon la meme machine compte pour deux dans le verrou anti-force brute.
+
+    Un client IPv4 arrivant sur le socket bi-pile se presente en
+    `::ffff:127.0.0.1`. Non normalise, il ouvre un second compteur : cinq
+    tentatives par famille, donc dix pour qui alterne.
+    """
+    from src.api.security import normaliser_ip
+
+    assert normaliser_ip(mappee) == attendue
+
+
+@pytest.mark.parametrize("adresse", [
+    "127.0.0.1", "::1", "2001:db8::1", "unknown", "localhost", "testclient",
+    "::ffff:1:2",  # IPv6 ordinaire : ne pas tronquer
+])
+def test_les_autres_adresses_passent_telles_quelles(adresse):
+    from src.api.security import normaliser_ip
+
+    assert normaliser_ip(adresse) == adresse
+
+
+def test_les_deux_familles_partagent_un_seul_compteur():
+    """Le point qui compte : un echec par IPv4 et un par IPv6 ne doivent pas
+    remplir deux verrous distincts pour la meme machine."""
+    from src.api.security import normaliser_ip
+
+    assert normaliser_ip("::ffff:127.0.0.1") == normaliser_ip("127.0.0.1")

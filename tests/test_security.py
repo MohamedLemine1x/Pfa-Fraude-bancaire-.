@@ -15,26 +15,83 @@ def test_bcrypt_sale_chaque_hachage():
 
 
 def test_comptes_par_defaut():
-    """`.env` et les empreintes en base doivent concorder.
+    """Les profils initiaux existent, actifs, avec leur role.
 
-    Le message nomme la cause : une reinitialisation faite depuis l'ecran
-    Supervision n'ecrit pas dans `.env`, et la divergence fait ensuite echouer
-    toute la suite sur « connexion refusee », sans indiquer pourquoi.
+    Ce test comparait auparavant `.env` a l'empreinte en base. Il etait rouge
+    en permanence, et **a juste titre selon ses propres termes** : une
+    reinitialisation faite depuis l'interface change l'empreinte sans toucher au
+    fichier. Mais cette divergence est le comportement attendu, `.env` ne
+    portant qu'un mot de passe d'amorcage. Un test rouge pour un comportement
+    correct use la confiance dans toute la suite.
+
+    La verification utile pour la personne qui se connecte est devenue un
+    diagnostic a la demande, `python -m src.verifier_env`. Ce test porte
+    desormais sur ce qui doit etre vrai en toute circonstance.
     """
-    from conftest import COMPTES
+    from src.db.user_store import PROFILS_INITIAUX
 
-    desaccord = [
-        user for user, mdp in COMPTES.items()
-        if not sec.verify_password(mdp, sec._USERS[user]["password_hash"])
-    ]
-    assert not desaccord, (
-        "mot de passe de .env different de l'empreinte en base pour "
-        f"{desaccord} — une reinitialisation depuis l'ecran Supervision n'ecrit "
-        "pas dans .env. Remettez FRAUDSCORE_PWD_"
-        f"{desaccord[0].upper() if desaccord else ''} en accord, ou reinitialisez "
-        "le compte a la valeur de .env."
-    )
+    for profil in PROFILS_INITIAUX:
+        compte = sec._USERS.get(profil["username"])
+        assert compte, f"profil initial absent du registre : {profil['username']}"
+        assert compte["role"] == profil["role"]
+        assert compte["active"], f"{profil['username']} desactive"
+
     assert sec._USERS["client"]["account"], "le client doit etre rattache a un compte"
+    assert sec._USERS["analyst"]["analyst_name"], (
+        "l'analyste doit porter le nom sous lequel les alertes lui sont assignees"
+    )
+
+
+def test_l_amorcage_n_ecrase_jamais_un_mot_de_passe_existant():
+    """L'invariant qui rend `.env` inoffensif une fois les comptes crees.
+
+    Si l'amorcage reecrivait les empreintes a chaque demarrage, toute
+    reinitialisation faite par un administrateur serait annulee au prochain
+    lancement de l'API -- en silence, et sans que rien ne l'explique. C'est la
+    seule chose que `.env` ne doit surtout pas pouvoir faire, et elle n'etait
+    verifiee nulle part.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from src.db.user_store import PROFILS_INITIAUX, UserStore
+
+    with tempfile.TemporaryDirectory() as dossier:
+        base = Path(dossier) / "registre.db"
+
+        # Empreintes factices : ce test porte sur la reecriture, pas sur bcrypt,
+        # et un hachage reel par compte le ralentirait sans rien prouver de plus.
+        store = UserStore(base, hacher=lambda mdp: f"empreinte::{mdp}")
+        assert set(store.all()) >= {p["username"] for p in PROFILS_INITIAUX}
+
+        store.set_password_hash("client", "empreinte::change-par-l-administrateur")
+        avant = store.get("client")["password_hash"]
+
+        # Second demarrage sur la meme base, comme un redemarrage de l'API.
+        UserStore(base, hacher=lambda mdp: f"empreinte::{mdp}")
+        apres = UserStore(base).get("client")["password_hash"]
+
+        assert apres == avant == "empreinte::change-par-l-administrateur", (
+            "l'amorcage a reecrit un mot de passe deja defini : toute "
+            "reinitialisation serait annulee au redemarrage"
+        )
+
+
+def test_le_diagnostic_env_rapporte_sans_rien_divulguer():
+    """`verifier_env` doit nommer l'etat, jamais la valeur."""
+    import os
+
+    from src.verifier_env import etat_des_comptes
+
+    lignes = etat_des_comptes()
+    assert lignes, "aucun compte rapporte"
+    for username, role, etat in lignes:
+        assert role in ("admin", "responsable", "analyst", "client")
+        assert ("concorde" in etat or "DIVERGE" in etat
+                or "aucune variable" in etat), f"etat non reconnu : {etat}"
+        valeur = os.getenv(f"FRAUDSCORE_PWD_{username.upper()}")
+        if valeur:
+            assert valeur not in etat, "le diagnostic divulgue le mot de passe"
 
 
 # ── Jetons JWT ───────────────────────────────────────────────

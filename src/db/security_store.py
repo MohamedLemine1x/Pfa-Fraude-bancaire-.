@@ -23,6 +23,8 @@ from typing import Any
 
 from src.db.session_store import empreinte
 
+from src.db.migrations import ajouter_colonne, appliquer
+
 log = logging.getLogger(__name__)
 
 _DEFAULT_DB = Path(__file__).resolve().parent.parent.parent / "data" / "security.db"
@@ -69,16 +71,26 @@ CREATE INDEX IF NOT EXISTS idx_audit_instant ON audit_log(instant DESC);
 """
 
 
+def _chainer_audit(conn) -> None:
+    """Ajoute les deux colonnes du chainage, si elles manquent."""
+    for nom in ("precedent", "empreinte"):
+        ajouter_colonne("audit_log", nom, "TEXT")(conn)
+
+
 class SecurityStore:
+    # Chainage du journal d'audit : `precedent` porte l'empreinte de l'entree
+    # qui precede, `empreinte` celle de l'entree courante. Voir
+    # `src/db/migrations.py`.
+    MIGRATIONS = [
+        (1, "chainage du journal d'audit", _chainer_audit),
+    ]
+
     def __init__(self, db_path: str | Path = _DEFAULT_DB) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
-            colonnes = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)")}
-            for nom in ("precedent", "empreinte"):
-                if nom not in colonnes:
-                    conn.execute(f"ALTER TABLE audit_log ADD COLUMN {nom} TEXT")
+            appliquer(conn, self.MIGRATIONS, "security.db")
             orphelines = conn.execute(
                 "SELECT COUNT(*) FROM audit_log WHERE empreinte IS NULL").fetchone()[0]
         if orphelines:

@@ -23,7 +23,7 @@ function Bars({ data, colors }) {
 }
 
 export default function Dashboard() {
-    const { data, error, loading } = useApi("/stats");
+    const { data, error, loading } = useApi("/api/stats");
 
     if (loading) return <div className="state">Chargement des indicateurs...</div>;
     if (error) return <div className="state state-error">Erreur : {error}</div>;

@@ -24,6 +24,10 @@ def _mot_de_passe(user: str) -> str:
     return mot_de_passe_amorce(user)
 
 
+# Valeurs d'amorcage de `.env`. Elles ne valent **que** pour un compte jamais
+# reinitialise depuis l'interface : le registre est la seule reference. Ne s'en
+# servir que pour verifier qu'aucune n'apparait dans le code source
+# (`test_aucun_mot_de_passe_dans_le_code`), jamais pour se connecter.
 COMPTES = {u: _mot_de_passe(u) for u in ("mohamed", "analyst", "client", "responsable")}
 
 
@@ -135,10 +139,18 @@ class _Client:
         assert compte, f"compte absent du registre : {user}"
         return create_access_token(user, compte["role"])
 
-    def login(self, user: str, mot_de_passe: str | None = None) -> str:
-        """Connexion reelle. Reservee aux tests qui eprouvent l'authentification."""
+    def login(self, user: str, mot_de_passe: str) -> str:
+        """Connexion reelle. Reservee aux tests qui eprouvent l'authentification.
+
+        Le mot de passe est **exige** : il valait auparavant `COMPTES[user]`,
+        c'est-a-dire la valeur de `.env`. Un compte reinitialise depuis
+        l'interface faisait alors echouer la connexion, et cinq echecs
+        verrouillaient le compte pour quinze minutes -- la suite se punissait
+        elle-meme d'une divergence sans rapport. Les tests de connexion passent
+        desormais par un compte jetable dont ils fixent le mot de passe.
+        """
         r = self.post("/api/auth/login",
-                      {"username": user, "password": mot_de_passe or COMPTES[user]})
+                      {"username": user, "password": mot_de_passe})
         assert r.status_code == 200, f"connexion {user} refusee : {r.status_code} {r.text}"
         return r.json()["access_token"]
 

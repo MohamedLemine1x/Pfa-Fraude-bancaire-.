@@ -29,7 +29,10 @@ CHEMIN = "/essai-erreur-non-prevue"
 MESSAGE_SECRET = "detail interne qui ne doit pas sortir"
 
 
-@app.get(CHEMIN)
+# Hors schema : cette route d'epreuve est greffee sur l'application partagee par
+# toute la suite, et elle apparaissait dans la documentation publique de l'API.
+# C'est `test_toute_route_documentee_vit_sous_api` qui l'a signale.
+@app.get(CHEMIN, include_in_schema=False)
 async def _route_qui_echoue():
     raise RuntimeError(MESSAGE_SECRET)
 

@@ -418,14 +418,37 @@ _rate_store: dict[str, list[float]] = defaultdict(list)
 TRUST_PROXY = os.getenv("TRUST_PROXY", "0") == "1"
 
 
+_PREFIXE_IPV4_MAPPEE = "::ffff:"
+
+
+def normaliser_ip(adresse: str) -> str:
+    """Ramene une adresse IPv4 mappee en IPv6 a sa forme IPv4.
+
+    Depuis que l'API ecoute sur un socket bi-pile (section 40), un client IPv4
+    se presente avec `::ffff:127.0.0.1` et non `127.0.0.1`. Sans cette
+    normalisation, **la meme machine compte pour deux** : le verrou
+    anti-force brute, indexe sur l'adresse, offrait dix tentatives au lieu de
+    cinq a qui alterne les deux familles. Toutes les listes de boucle locale du
+    projet deviennent par ailleurs fausses, ce qu'un test intermittent a
+    revele.
+    """
+    if adresse.startswith(_PREFIXE_IPV4_MAPPEE):
+        reste = adresse[len(_PREFIXE_IPV4_MAPPEE):]
+        # Seule la forme pointee est une IPv4 mappee ; `::ffff:1:2` est une
+        # adresse IPv6 ordinaire qu'il ne faut pas tronquer.
+        if reste.count(".") == 3:
+            return reste
+    return adresse
+
+
 def _get_client_ip(request: Request) -> str:
-    directe = request.client.host if request.client else "unknown"
+    directe = normaliser_ip(request.client.host) if request.client else "unknown"
     if not TRUST_PROXY:
         return directe
     transmise = request.headers.get("CF-Connecting-IP") or request.headers.get(
         "X-Forwarded-For", ""
     ).split(",")[0].strip()
-    return transmise or directe
+    return normaliser_ip(transmise) if transmise else directe
 
 
 def cle_de_debit(request: Request) -> str:

@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS users (
 
 # Profils amorces au premier demarrage. Aucun mot de passe ici : seulement le
 # nom de la variable d'environnement qui le porte.
+#
+# `.env` sert a **creer** un compte absent, et a rien d'autre ensuite. Une fois
+# le compte en base, son mot de passe ne vient plus que du registre : une
+# reinitialisation faite depuis l'interface rend la valeur de `.env` perimee, et
+# c'est normal. L'amorcage ne doit jamais reecrire une empreinte existante,
+# faute de quoi toute reinitialisation serait annulee au redemarrage suivant
+# (invariant verifie par `test_l_amorcage_n_ecrase_jamais_un_mot_de_passe_existant`).
+# Pour savoir si `.env` concorde encore : `python -m src.verifier_env`.
 PROFILS_INITIAUX = [
     {"username": "mohamed", "role": "admin", "account": "", "analyst_name": ""},
     {"username": "analyst", "role": "analyst", "account": "", "analyst_name": "A.Benali"},

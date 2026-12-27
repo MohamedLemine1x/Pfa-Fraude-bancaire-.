@@ -161,7 +161,13 @@ Joindre l'API par une adresse IPv6 **littérale** (`http://[::1]:8010`) répond 
 
 **`build_frequency_maps` n'est pas facultatif non plus** si l'on veut utiliser `/predict`. Quatre des 59 variables du modèle comptent les opérations par compte sur la période d'entraînement ; l'entraînement les calculait puis les jetait, et l'API les posait à zéro, ce qui faisait basculer 114 verdicts sur 5000. Le script les reconstitue sans réentraîner — le découpage est temporel, donc reproductible. Détails au rapport, section 38.
 
-Les mots de passe des comptes de démonstration sont lus dans `.env` (`FRAUDSCORE_PWD_*`), qui n'est pas versionné. Les plongements node2vec exigent `numpy<2` et s'installent à part avec `requirements-graph.txt` (voir le fichier).
+**`.env` ne sert qu'à l'amorçage.** Les mots de passe des comptes de démonstration y sont lus (`FRAUDSCORE_PWD_*`, fichier non versionné) pour **créer** un compte absent, puis plus jamais. Toute réinitialisation faite ensuite — écran Supervision ou code à six chiffres — change l'empreinte en base sans toucher au fichier, et c'est voulu : le registre est la seule référence. Pour savoir si une valeur de `.env` ouvre encore la porte, sans l'afficher ni toucher aux compteurs :
+
+```bash
+python -m src.verifier_env
+```
+
+Cela évite le piège classique : cinq tentatives avec une valeur périmée verrouillent le compte pour quinze minutes. Les plongements node2vec exigent `numpy<2` et s'installent à part avec `requirements-graph.txt` (voir le fichier).
 
 ## Tests
 

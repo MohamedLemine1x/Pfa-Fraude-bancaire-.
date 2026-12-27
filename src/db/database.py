@@ -11,6 +11,8 @@ from typing import Any
 
 from src.notifications import SEPARATEUR
 
+from src.db.migrations import ajouter_colonne, appliquer
+
 log = logging.getLogger(__name__)
 
 _DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "alerts.db"
@@ -83,16 +85,18 @@ class AlertDatabase:
         finally:
             conn.close()
 
+    # Evolutions du schema, numerotees. Voir `src/db/migrations.py` : la version
+    # est portee par `PRAGMA user_version`, et chaque operation reste sans effet
+    # si elle a deja ete appliquee a la main avant la numerotation.
+    MIGRATIONS = [
+        (1, "reponse du client sur une alerte",
+         ajouter_colonne("alerts", "client_response", "TEXT DEFAULT ''")),
+    ]
+
     def init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
-            # Migration des bases creees avant l'ajout de la reponse client.
-            colonnes = {r[1] for r in conn.execute("PRAGMA table_info(alerts)")}
-            if "client_response" not in colonnes:
-                conn.execute(
-                    "ALTER TABLE alerts ADD COLUMN client_response TEXT DEFAULT ''"
-                )
-                log.info("Colonne client_response ajoutee")
+            appliquer(conn, self.MIGRATIONS, "alerts.db")
 
     def insert_alert(self, alert: dict[str, Any]) -> None:
         now = _maintenant()

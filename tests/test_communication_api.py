@@ -245,3 +245,54 @@ def test_lhote_qui_sert_lapi_est_accepte_sans_400(api_anonyme):
     une panne indistinguable d'un serveur arrete."""
     r = api_anonyme.get(f"{API_URL}/health", timeout=5)
     assert r.status_code == 200, r.text
+
+
+# ── Convention de nommage des routes ────────────────────────
+
+# `/health` est volontairement hors convention : une sonde de disponibilite se
+# place a la racine par usage, et tout ce qui l'interroge — orchestrateur,
+# repartiteur de charge — l'attend la.
+HORS_CONVENTION = {"/health"}
+
+
+def test_toute_route_documentee_vit_sous_api():
+    """Les chemins etaient melanges : `/alerts` et `/stats` a cote de
+    `/api/auth/login` et `/api/admin/audit`. Rien ne disait lequel choisir en
+    ajoutant une route, et le front devait connaitre les deux formes.
+
+    Les anciens chemins repondent toujours, en alias hors schema, pour ne pas
+    casser un client existant. Ce test porte sur ce qui est documente, donc sur
+    ce qu'une nouvelle route adoptera.
+    """
+    from src.api.main import app
+
+    documentees = {
+        r.path for r in app.routes if getattr(r, "include_in_schema", False)
+    }
+    hors = sorted(c for c in documentees - HORS_CONVENTION
+                  if not c.startswith("/api/"))
+    assert not hors, (
+        f"routes documentees hors de /api : {hors}. Declarez le chemin sous "
+        "/api/ et gardez l'ancien en alias `include_in_schema=False`."
+    )
+
+
+@pytest.mark.parametrize("ancien", [
+    "/alerts", "/stats", "/transactions", "/model/info", "/predict",
+])
+def test_les_anciens_chemins_repondent_toujours(ancien):
+    """Un alias retire sans transition casse un client deja deploye."""
+    from src.api.main import app
+
+    chemins = {r.path for r in app.routes}
+    assert ancien in chemins, f"alias {ancien} supprime sans transition"
+    assert f"/api{ancien}" in chemins, f"chemin canonique /api{ancien} absent"
+
+
+def test_l_alias_et_le_chemin_canonique_rendent_la_meme_chose(api):
+    """Sans quoi l'alias serait un piege : present, mais divergent."""
+    jeton = api.jeton("analyst")
+    canonique = api.get("/api/stats", token=jeton)
+    alias = api.get("/stats", token=jeton)
+    assert canonique.status_code == alias.status_code == 200
+    assert canonique.json() == alias.json()

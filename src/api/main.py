@@ -735,7 +735,8 @@ async def me(user: UserInfo = Depends(get_current_user)):
 # ═══════════════════════════════════════════════════════════
 
 
-@app.post("/predict", response_model=PredictResponse)
+@app.post("/api/predict", response_model=PredictResponse)
+@app.post("/predict", response_model=PredictResponse, include_in_schema=False, deprecated=True)
 async def predict(
     req: PredictRequest,
     user: UserInfo = Depends(get_current_user),
@@ -815,7 +816,8 @@ def _exiger_donnees_nominatives(user: UserInfo, request: Request) -> str:
     )
 
 
-@app.get("/alerts", response_model=AlertListResponse)
+@app.get("/api/alerts", response_model=AlertListResponse)
+@app.get("/alerts", response_model=AlertListResponse, include_in_schema=False, deprecated=True)
 async def list_alerts(
     request: Request,
     risk_level: Optional[str] = Query(None),
@@ -858,7 +860,8 @@ async def list_alerts(
     return AlertListResponse(total=total, alerts=[AlertResponse(**r) for r in rows])
 
 
-@app.get("/alerts/{alert_id}", response_model=AlertResponse)
+@app.get("/api/alerts/{alert_id}", response_model=AlertResponse)
+@app.get("/alerts/{alert_id}", response_model=AlertResponse, include_in_schema=False, deprecated=True)
 async def get_alert(
     alert_id: str,
     request: Request,
@@ -932,7 +935,8 @@ def _verifier_actions_dossier(user: UserInfo, profil: dict,
             )
 
 
-@app.patch("/alerts/{alert_id}", response_model=AlertResponse)
+@app.patch("/api/alerts/{alert_id}", response_model=AlertResponse)
+@app.patch("/alerts/{alert_id}", response_model=AlertResponse, include_in_schema=False, deprecated=True)
 async def update_alert(
     alert_id: str,
     body: AlertUpdate,
@@ -1034,7 +1038,8 @@ async def notifications_marquer(
     return NotificationReadResponse(lues=sorted(_db.notifications_lues(user.user_id)))
 
 
-@app.get("/model/info", response_model=ModelInfo)
+@app.get("/api/model/info", response_model=ModelInfo)
+@app.get("/model/info", response_model=ModelInfo, include_in_schema=False, deprecated=True)
 async def model_info(user: UserInfo = Depends(get_current_user)):
     _deny_client(user)
     if _service is None:
@@ -1055,7 +1060,8 @@ def _sample() -> pd.DataFrame:
     return _sample_cache
 
 
-@app.get("/transactions")
+@app.get("/api/transactions")
+@app.get("/transactions", include_in_schema=False, deprecated=True)
 async def transactions(
     request: Request,
     limit: int = Query(5000, ge=1, le=20000),
@@ -1084,7 +1090,8 @@ async def transactions(
     }
 
 
-@app.get("/stats", response_model=StatsResponse)
+@app.get("/api/stats", response_model=StatsResponse)
+@app.get("/stats", response_model=StatsResponse, include_in_schema=False, deprecated=True)
 async def stats(user: UserInfo = Depends(get_current_user)):
     if user.role == "client":
         # Statistiques restreintes a son compte, et non refus : le client a

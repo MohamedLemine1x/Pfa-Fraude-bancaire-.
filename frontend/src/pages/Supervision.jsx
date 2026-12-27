@@ -6,7 +6,7 @@ const heure = (ts) =>
 export default function Supervision() {
     const sessions = useApi("/api/admin/sessions");
     const secu = useApi("/api/admin/security-status");
-    const modele = useApi("/model/info");
+    const modele = useApi("/api/model/info");
 
     return (
         <>

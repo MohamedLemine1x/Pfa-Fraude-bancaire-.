@@ -110,7 +110,7 @@ def _transactions_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
     Le jeton est prefixe d'un underscore pour que Streamlit ne l'inclue pas
     dans la cle de cache — sinon chaque reconnexion invaliderait tout.
     """
-    d = _appel("/transactions?limit=20000", _jeton)
+    d = _appel("/api/transactions?limit=20000", _jeton)
     df = pd.DataFrame(d["transactions"])
     if not df.empty:
         df["timestamp"] = pd.to_datetime(df["timestamp"])
@@ -125,7 +125,7 @@ def _transactions_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _alertes_api(role: str, compte: str, _jeton: str) -> pd.DataFrame:
-    d = _appel("/alerts?limit=5000", _jeton)
+    d = _appel("/api/alerts?limit=5000", _jeton)
     return pd.DataFrame(d["alerts"])
 
 
@@ -206,10 +206,10 @@ def modifier_alerte(alert_id: str, updates: dict) -> tuple[bool, str]:
         return False, "session sans jeton d'acces, reconnectez-vous"
 
     def _patch(role: str, compte: str, jeton: str) -> requests.Response:
-        r = _ecriture_csrf().patch(f"{API_URL}/alerts/{alert_id}", json=updates,
+        r = _ecriture_csrf().patch(f"{API_URL}/api/alerts/{alert_id}", json=updates,
                                    headers={"Authorization": f"Bearer {jeton}"}, timeout=15)
         if r.status_code == 401:
-            raise JetonExpire(f"/alerts/{alert_id}")
+            raise JetonExpire(f"/api/alerts/{alert_id}")
         return r
 
     try:
@@ -278,4 +278,4 @@ def get_alert_stats() -> dict:
     """Statistiques servies par l'API, donc deja restreintes au perimetre."""
     if not _contexte()[2]:
         return {}
-    return _avec_renouvellement(lambda role, compte, jeton: _appel("/stats", jeton))
+    return _avec_renouvellement(lambda role, compte, jeton: _appel("/api/stats", jeton))

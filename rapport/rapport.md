@@ -50,6 +50,7 @@
 38. [`/predict` n'avait jamais rendu un score](#38-predict-navait-jamais-rendu-un-score)
 39. [Un schéma d'architecture, et ce qu'il a fallu vérifier pour l'écrire](#39-un-schéma-darchitecture-et-ce-quil-a-fallu-vérifier-pour-lécrire)
 40. [`--host ::` ne rendait l'API joignable qu'en IPv6](#40---host--ne-rendait-lapi-joignable-quen-ipv6)
+41. [Trois corrections d'architecture, et une quatrième que la première a révélée](#41-trois-corrections-darchitecture-et-une-quatrième-que-la-première-a-révélée)
 
 ---
 
@@ -4960,3 +4961,144 @@ la conclusion de la section 32.5, et elle tient. L'API se joint par son nom.
 Le remède existerait : remplacer cet intergiciel par une vérification qui sait lire un hôte
 IPv6 entre crochets. Le cas est assez rare pour ne pas justifier d'écrire soi-même un
 contrôle de sécurité que Starlette fournit, mais c'est un arbitrage, pas une fatalité.
+
+---
+
+## 41. Trois corrections d'architecture, et une quatrième que la première a révélée
+
+### 41.1 `.env` était traité comme une référence durable
+
+La divergence de `.env` a mordu trois fois dans la même journée : `analyst` verrouillé
+760 s, `client` verrouillé 880 s, et un test rouge en permanence. Ce n'était pas trois
+accidents mais un seul défaut de conception.
+
+La lecture de `src/db/user_store.py` montre que l'amorcage est correct : `.env` ne sert qu'à
+**créer** un compte absent, jamais à réécrire un compte existant. Le problème est que deux
+choses continuaient de traiter le fichier comme une source de vérité :
+
+| | Ce qui s'y fiait | Conséquence |
+|---|---|---|
+| 1 | `conftest.login()`, par défaut `COMPTES[user]` | cinq échecs verrouillaient le compte, et la suite se punissait d'une divergence sans rapport |
+| 2 | `test_comptes_par_defaut` | rouge en permanence |
+
+**Le test rouge l'était pour un comportement correct.** Une réinitialisation faite depuis
+l'interface change l'empreinte sans toucher au fichier : c'est attendu. Un test qui échoue
+sur du code juste use la confiance dans toute la suite — on finit par lire « 1 failed »
+comme « normal », ce qui est exactement la condition dans laquelle un vrai défaut passe
+inaperçu.
+
+### 41.2 Ce qui a remplacé l'assertion
+
+Supprimer une assertion gênante serait une tricherie. Elle a été remplacée par ce qui doit
+être vrai en toute circonstance :
+
+- les quatre profils initiaux existent, actifs, avec leur rôle ;
+- le client est rattaché à un compte, l'analyste porte son nom d'assignation ;
+- **l'amorcage ne réécrit jamais un mot de passe existant.**
+
+Ce dernier point est l'invariant qui rend `.env` inoffensif une fois les comptes créés, et
+il n'était vérifié nulle part. S'il tombait, toute réinitialisation faite par un
+administrateur serait annulée au redémarrage suivant de l'API, en silence.
+
+La vérification utile pour la personne qui se connecte est devenue un diagnostic à la
+demande, `python -m src.verifier_env`, qui n'affiche aucun mot de passe :
+
+```
+analyst      analyst       DIVERGE — mot de passe reinitialise depuis l'interface
+client       client        DIVERGE — mot de passe reinitialise depuis l'interface
+mohamed      admin         concorde
+responsable  responsable   concorde
+```
+
+**Épreuve par mutation, et ce qu'elle a appris.** En remplaçant `INSERT OR IGNORE` par
+`INSERT OR REPLACE`, le test reste vert. En retirant le filtre des profils manquants, il
+reste vert aussi. Il ne devient rouge qu'en cassant **les deux** : la propriété est tenue par
+deux garde-fous indépendants, et le test porte bien sur leur conjonction. Une mutation qui
+ne casse rien n'est pas toujours un test faible ; ici elle a documenté une redondance utile.
+
+### 41.3 Le schéma évoluait par sondage de colonnes
+
+Deux endroits sondaient les colonnes à chaque démarrage pour décider d'un `ALTER TABLE`.
+Cela fonctionne, mais rien n'enregistrait l'état d'une base : impossible de savoir si une
+migration était passée, d'en enchaîner une autre sans écrire un second sondage, ou de voir
+qu'une base de développement était restée en arrière. **Une colonne ajoutée par l'un des
+contributeurs et absente chez l'autre ne se voit qu'au premier plantage** — c'est
+précisément ce qui s'est produit avec `jetons_invalides_avant`.
+
+`src/db/migrations.py` porte désormais la version dans `PRAGMA user_version`, un entier que
+SQLite garde dans l'en-tête du fichier, sans table ni dépendance. Les migrations restent
+**idempotentes** : les bases existantes sont en version 0 tout en ayant déjà reçu les
+anciens `ALTER TABLE`, et rejouer un ajout de colonne échouerait. Les deux bases du projet
+sont passées en version 1 sans incident.
+
+### 41.4 Les chemins de routes étaient mélangés
+
+`/alerts`, `/stats`, `/transactions`, `/predict`, `/model/info` d'un côté ;
+`/api/auth/login`, `/api/admin/audit`, `/api/notifications/reads` de l'autre. Rien ne disait
+laquelle des deux formes adopter en ajoutant une route, et les clients devaient connaître
+les deux.
+
+Les chemins canoniques sont désormais sous `/api/`, les anciens restant en alias
+`include_in_schema=False` : un client déjà déployé ne casse pas. Six appels côté front et
+dashboard ont été repointés. `/health` reste volontairement à la racine — une sonde de
+disponibilité s'y attend.
+
+Un test tient la convention pour les routes à venir, et **il a trouvé quelque chose dès sa
+première exécution complète** : `tests/test_erreurs_serveur.py` greffe une route d'épreuve
+sur l'application partagée, et celle-ci apparaissait dans la documentation publique de
+l'API. Elle en est sortie.
+
+### 41.5 Le socket bi-pile comptait la même machine deux fois
+
+La section 40 a mis l'API sur un socket bi-pile. Un test de communication s'est alors mis à
+échouer **par intermittence** : vert seul, rouge dans la suite complète, vert à la seconde
+exécution. Un test vert à la seconde tentative est un test qui ment, et celui-ci disait
+quelque chose.
+
+Sur un socket bi-pile, un client IPv4 ne se présente pas en `127.0.0.1` mais en
+`::ffff:127.0.0.1`. Vérifié dans le journal d'audit :
+
+```
+action login_echoue | ip vue par l API : '::ffff:127.0.0.1'
+```
+
+Deux conséquences. La première est le test intermittent : les nettoyages de compteurs
+listent `("127.0.0.1", "::1")` et ne connaissaient pas la forme mappée, si bien que les
+tentatives s'accumulaient jusqu'au verrou. La seconde est une **régression de sécurité
+introduite par la section 40** : le verrou anti-force brute étant indexé sur l'adresse,
+**la même machine comptait pour deux** et offrait dix tentatives au lieu de cinq à qui
+alterne les deux familles.
+
+`normaliser_ip` ramène toute IPv4 mappée à sa forme IPv4, en ne tronquant que la forme
+pointée — `::ffff:1:2` est une adresse IPv6 ordinaire. Quatre tests sur dix-sept passent au
+rouge si on la retire.
+
+### 41.6 État de la suite
+
+| | Avant | Après |
+|---|---|---|
+| Tests | 384 réussis, 1 échec permanent | **411 réussis, 0 échec** |
+| Stabilité | un test intermittent | trois exécutions consécutives identiques |
+
+C'est la première suite entièrement verte du projet. L'échec permanent n'a pas été masqué :
+il portait sur un comportement correct, et ce qu'il surveillait vraiment est devenu un
+diagnostic et trois assertions d'invariants.
+
+### 41.7 Ce qui reste des suggestions
+
+Trois propositions d'architecture n'ont pas été suivies, sciemment :
+
+- **`_db` et `_service` en variables globales de module.** C'est la cause du défaut de la
+  section 37.5. Les porter par `app.state` avec injection par `Depends` reste la bonne
+  réponse ; le coût est moyen et le bénéfice invisible depuis l'interface.
+- **Aucune trace du modèle ayant produit un score.** Sur une plateforme de détection de
+  fraude, c'est la première question d'un auditeur. Une colonne `model_version` remplie
+  depuis `best_model.json` coûterait peu.
+- **`alerts.analyst` est un nom d'affichage libre**, rapproché du `analyst_name` du
+  registre. Renommer un analyste orphelinise ses dossiers en silence.
+
+Et une observation de fond qu'il vaut mieux assumer que défaire : le projet porte **deux
+interfaces**, React pour l'authentification et Streamlit pour les écrans, et tout le
+mécanisme de jeton de remise n'existe que pour franchir cette frontière. Un front unique le
+ferait disparaître, mais c'est une réécriture sans rapport d'ampleur avec le reste, pour un
+gain surtout esthétique.
