@@ -146,14 +146,18 @@ python -m src.build_frequency_maps     # tables de fréquence par compte, requis
 
 # Trois services, dans cet ordre. Les variables de .env doivent être chargées
 # pour l'API : set -a && . ./.env && set +a
-python -m uvicorn src.api.main:app --host :: --port 8010
+python -m src.run_api                 # API, joignable en IPv4 et en IPv6
 cd dashboard && python -m streamlit run app.py --server.port 8501
 cd frontend && npm install && npm run dev
 
 # Puis ouvrir http://localhost:5173
 ```
 
-**`--host ::` n'est pas facultatif.** Le serveur Vite annonce `localhost:5173` mais n'écoute qu'en IPv6 (`[::1]`). La page appelle donc l'API sur `localhost:8010`, c'est-à-dire `::1`, où une API lancée sur le port par défaut d'uvicorn — IPv4 seulement — n'écoute pas : le navigateur affiche « Failed to fetch ». `--host ::` rend l'API joignable par le même nom que la page. Joindre l'API par une adresse IPv6 littérale (`http://[::1]:8010`) répond en revanche 400, et c'est sans remède : `TrustedHostMiddleware` coupe l'en-tête `Host` au premier deux-points. Détails au rapport, section 32.
+**Lancez l'API par `src/run_api.py`, pas par uvicorn directement.** Le serveur Vite annonce `localhost:5173` mais n'écoute qu'en IPv6 (`[::1]`). La page appelle donc l'API sur `localhost:8010`, c'est-à-dire `::1`, où une API lancée sur le port par défaut d'uvicorn — IPv4 seulement — n'écoute pas : le navigateur affiche « Failed to fetch ».
+
+`uvicorn --host ::` corrige ce cas mais pas l'inverse : `asyncio.create_server` pose `IPV6_V6ONLY` sur son socket, si bien que l'API n'écoute **qu'en** IPv6 et que `http://127.0.0.1:8010` refuse la connexion. Rien ne casse en local, Vite étant lui aussi IPv6 seulement, mais sur une machine où `localhost` se résout d'abord en `127.0.0.1` — ce qui arrive sous Windows selon la configuration — l'API serait injoignable, avec le même « Failed to fetch » pour symptôme. `src/run_api.py` crée le socket lui-même, en bi-pile, et les deux familles répondent.
+
+Joindre l'API par une adresse IPv6 **littérale** (`http://[::1]:8010`) répond en revanche 400, et le lanceur n'y change rien : `TrustedHostMiddleware` coupe l'en-tête `Host` au premier deux-points, de sorte que `[::1]:8010` devient `[`. Passez par le nom. Détails au rapport, sections 32 et 40.
 
 **`build_frequency_maps` n'est pas facultatif non plus** si l'on veut utiliser `/predict`. Quatre des 59 variables du modèle comptent les opérations par compte sur la période d'entraînement ; l'entraînement les calculait puis les jetait, et l'API les posait à zéro, ce qui faisait basculer 114 verdicts sur 5000. Le script les reconstitue sans réentraîner — le découpage est temporel, donc reproductible. Détails au rapport, section 38.
 

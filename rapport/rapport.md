@@ -49,6 +49,7 @@
 37. [Une erreur serveur se présente enfin comme une erreur serveur](#37-une-erreur-serveur-se-présente-enfin-comme-une-erreur-serveur)
 38. [`/predict` n'avait jamais rendu un score](#38-predict-navait-jamais-rendu-un-score)
 39. [Un schéma d'architecture, et ce qu'il a fallu vérifier pour l'écrire](#39-un-schéma-darchitecture-et-ce-quil-a-fallu-vérifier-pour-lécrire)
+40. [`--host ::` ne rendait l'API joignable qu'en IPv6](#40---host--ne-rendait-lapi-joignable-quen-ipv6)
 
 ---
 
@@ -4866,3 +4867,96 @@ bloc 2 : analyse OK      (sequenceDiagram)
 
 Les balises `<i>` et `<b>` du premier jet ont par ailleurs été retirées : seul `<br/>` est
 garanti dans un libellé Mermaid.
+
+---
+
+## 40. `--host ::` ne rendait l'API joignable qu'en IPv6
+
+### 40.1 Une question a suffi à rouvrir le dossier
+
+La section 32 tenait le défaut « Failed to fetch » pour résolu : Vite n'écoute qu'en IPv6,
+`localhost` se résout d'abord en `::1`, et `uvicorn --host ::` met l'API sur la même famille
+que la page. C'est exact, et vérifié de nouveau. Mais en le re-vérifiant sur les services en
+marche, un fait est apparu qui n'avait jamais été mesuré :
+
+```
+http://localhost:8010/health   HTTP 200
+http://127.0.0.1:8010/health   HTTP 000   connexion refusée
+```
+
+**`--host ::` ne rend pas l'API bi-pile, mais IPv6 seulement.** La section 32 avait corrigé
+un sens et laissé l'autre fermé, sans le dire, parce que personne n'avait essayé l'adresse
+IPv4.
+
+### 40.2 La cause, cherchée et non supposée
+
+L'explication paraissait évidente — « `::` est une adresse IPv6, donc le socket est IPv6 » —
+et elle est fausse. Un socket `AF_INET6` lié à `::` est **bi-pile par défaut** sur cette
+machine, ce qu'une épreuve directe confirme :
+
+```
+V6ONLY après bind : 0
+[::1]      joignable
+127.0.0.1  joignable
+```
+
+Le système ne demandait donc rien de tel : `net.inet6.ip6.v6only` vaut 0. La restriction
+vient d'`asyncio.create_server`, qu'uvicorn appelle à la place de construire son socket, et
+qui pose `IPV6_V6ONLY` sur le sien. Un grep dans uvicorn ne montre rien, puisque ce n'est
+pas uvicorn qui le pose.
+
+### 40.3 Pourquoi rien ne cassait, et pourquoi cela ne tient pas
+
+Le serveur Vite est lui aussi IPv6 seulement : `http://127.0.0.1:5173` ne sert même pas la
+page. Les deux bouts étaient cohérents **par accident**, et aucun chemin documenté ne
+passait par IPv4.
+
+Le risque est ailleurs. Sur une machine où `localhost` se résout d'abord en `127.0.0.1` — ce
+qui arrive sous Windows selon la configuration — l'API eût été injoignable, et le symptôme
+aurait été exactement le « Failed to fetch » de la section 32. Le défaut serait réapparu
+chez le second contributeur, avec un diagnostic déjà écrit mais désignant la mauvaise moitié
+du problème.
+
+### 40.4 Le lanceur
+
+`src/run_api.py` construit le socket lui-même plutôt que de laisser uvicorn le faire :
+
+```python
+socket.create_server(("::", port), family=socket.AF_INET6, dualstack_ipv6=True, ...)
+```
+
+Il le confie ensuite à `uvicorn.Server.run(sockets=...)`. Sur une plateforme sans socket
+bi-pile, il en ouvre deux, un par famille, sur le même port. La commande du README devient
+`python -m src.run_api`, et `--host ::` cesse d'être une subtilité à retenir.
+
+### 40.5 Vérification
+
+Sur un port libre d'abord, puis sur le port de service :
+
+| Adresse | Avant | Après |
+|---|---|---|
+| `http://localhost:8010/health` | 200 | 200 |
+| `http://127.0.0.1:8010/health` | **000** | **200** |
+| `localhost` forcé en IPv4 (`curl -4`) | **000** | **200** |
+| `localhost` forcé en IPv6 (`curl -6`) | 200 | 200 |
+
+`tests/test_lancement_reseau.py` — **6 tests**. Ils ouvrent de vrais sockets sur un port
+attribué par le système et s'y connectent par les deux familles : relire une option de
+socket ne prouverait pas la joignabilité. Ils vérifient aussi que les deux familles
+atteignent le **même** port — sans quoi le front et un client IPv4 ne parleraient pas au même
+service — et qu'un port déjà pris échoue franchement au lancement plutôt que de livrer un
+service à moitié joignable.
+
+**Épreuve par mutation.** En remettant `dualstack_ipv6=False`, c'est-à-dire le comportement
+d'uvicorn, **3 tests sur 6** passent au rouge.
+
+### 40.6 Ce qui reste, et qui est sans remède ici
+
+`http://[::1]:8010` répond toujours 400, et le lanceur n'y change rien : la cause est
+`TrustedHostMiddleware`, qui coupe l'en-tête `Host` au premier deux-points, de sorte que
+`[::1]:8010` devient `[`. Aucune entrée d'`allowed_hosts` ne peut correspondre — c'est déjà
+la conclusion de la section 32.5, et elle tient. L'API se joint par son nom.
+
+Le remède existerait : remplacer cet intergiciel par une vérification qui sait lire un hôte
+IPv6 entre crochets. Le cas est assez rare pour ne pas justifier d'écrire soi-même un
+contrôle de sécurité que Starlette fournit, mais c'est un arbitrage, pas une fatalité.

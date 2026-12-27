@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 39.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 40.
 
 | Point | Section |
 |---|---|
@@ -49,6 +49,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 39.
 | Gestionnaire d'exception global : une erreur serveur rendait une connexion coupée, donc un message de panne réseau ; en-têtes de sécurité et CORS reposés ; fidélité des doubles en garde-fou | 37 |
 | `/predict` n'avait jamais rendu un score : fusion des variables de graphe refaite à la main et fausse, Node2Vec jamais chargé, colonnes retirées au lieu d'être posées à zéro, tables de fréquence jamais persistées (114 verdicts sur 5000) | 38 |
 | Schéma d'architecture au README (Mermaid) ; deux affirmations fausses corrigées en le vérifiant : débit par IP seulement, et périmètre de l'analyste | 39 |
+| `--host ::` ne rendait l'API joignable qu'en IPv6 : `asyncio.create_server` pose `IPV6_V6ONLY` ; lanceur bi-pile `src/run_api.py`, 127.0.0.1 passe de refusé à 200 | 40 |
 
 ---
 
