@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 43.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 44.
 
 | Point | Section |
 |---|---|
@@ -53,6 +53,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 43.
 | Architecture : `.env` n'est plus une reference durable (diagnostic + invariants), migrations numerotees par `user_version`, routes canoniques sous `/api`, et normalisation des IPv4 mappees du socket bi-pile | 41 |
 | Architecture (suite) : version du modele tracee avec chaque score, titulaire d'un dossier par identifiant de compte et non par nom affiche, etat de service porte par `app.state` et injecte | 42 |
 | Deconnexion : `st.link_button` ouvre toujours un nouvel onglet, laissant l'ancien sur le dashboard avec sa session Streamlit ; remplace par une ancre du document principal, sans cible | 43 |
+| L'ancre sans cible ouvrait encore un onglet : Streamlit impose `target: cible || "_blank"` a tout lien du markdown ; cible explicite `_self`, defaut reproduit et correctif verifies par un clic reel dans un navigateur | 44 |
 
 ---
 

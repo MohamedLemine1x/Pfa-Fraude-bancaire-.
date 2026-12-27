@@ -10,11 +10,19 @@ l'ancien reste sur le dashboard. Ce dernier garde une session Streamlit --
 connexion WebSocket et etat cote serveur -- tant qu'il n'est pas ferme a la
 main. Se reconnecter y ajoutait une troisieme session.
 
-Ces tests portent sur le HTML rendu. Ils ne remplacent pas un essai au
-navigateur, mais ils tiennent la propriete qui a ete verifiee une fois dans
-l'assainisseur de Streamlit : une ancre brute, sans attribut `target`, navigue
-dans l'onglet courant, Streamlit ne reecrivant que les liens portant son
-marqueur interne `data-temp-href-target`.
+Remplacer le bouton par une ancre brute ne suffisait pas, et l'utilisateur a
+signale que l'onglet s'ouvrait toujours. Un clic reel, pilote dans un
+navigateur, a montre pourquoi : le composant React qui rend les liens du
+markdown impose
+
+    target: cible || "_blank"
+
+Une ancre sans cible recoit donc `_blank` au rendu, quoi qu'envoie le serveur.
+Seule une cible explicite survit a ce `||`, d'ou `target="_self"`.
+
+Ces tests portent sur le HTML emis par le serveur ; ils ne remplacent pas un
+essai au navigateur. Le dernier surveille le comportement de Streamlit, pour
+que son evolution se signale ici plutot qu'a l'usage.
 """
 
 import re
@@ -52,16 +60,21 @@ class _Vide:
 def test_le_retour_est_une_ancre_et_non_un_link_button(monkeypatch):
     html = _rendu(monkeypatch=monkeypatch)
     assert "redir-bouton" in html, "le bouton de retour n'est pas rendu"
-    assert re.search(r'<a class="redir-bouton" href="[^"]+"', html)
+    assert re.search(r'<a class="redir-bouton"[^>]* href="[^"]+"', html)
 
 
-def test_l_ancre_ne_porte_aucune_cible(monkeypatch):
-    """Le point exact du correctif : sans `target`, la navigation reste ici."""
+def test_l_ancre_porte_une_cible_explicite_vers_l_onglet_courant(monkeypatch):
+    """Le point exact du correctif.
+
+    Pas d'attribut `target` du tout, et Streamlit y met `_blank` lui-meme ;
+    il faut donc le dire explicitement.
+    """
     html = _rendu(monkeypatch=monkeypatch)
     ancre = re.search(r"<a class=\"redir-bouton\"[^>]*>", html)
     assert ancre, "ancre de retour introuvable"
-    assert "target=" not in ancre.group(0), (
-        f"l'ancre porte une cible, un nouvel onglet s'ouvrira : {ancre.group(0)}"
+    assert 'target="_self"' in ancre.group(0), (
+        "sans cible explicite, Streamlit impose _blank et un onglet s'ouvre : "
+        f"{ancre.group(0)}"
     )
 
 
@@ -88,15 +101,29 @@ def test_le_dashboard_n_utilise_plus_link_button_pour_sortir():
     ]
     assert not fautifs, (
         f"st.link_button ouvre toujours un nouvel onglet : {fautifs}. "
-        "Pour quitter le dashboard, poser une ancre sans `target`."
+        'Pour quitter le dashboard, poser une ancre avec target="_self".'
     )
 
 
-@pytest.mark.parametrize("marqueur", ["data-temp-href-target"])
-def test_le_marqueur_de_reecriture_de_streamlit_est_documente(marqueur):
-    """Si Streamlit changeait ce marqueur, le raisonnement serait a refaire.
+def test_streamlit_force_toujours_blank_sur_les_liens_du_markdown():
+    """Sentinelle : le correctif n'existe que pour contourner ce defaut.
 
-    Le nommer dans le code donne au prochain lecteur de quoi le re-verifier
-    plutot que de le croire sur parole.
+    Si une version future de Streamlit cessait d'imposer `_blank`, ce test
+    tomberait et `target="_self"` deviendrait superflu -- bien plus utile a
+    savoir qu'un echec silencieux dans l'autre sens.
     """
-    assert marqueur in SOURCE
+    import streamlit
+
+    bundle = Path(streamlit.__file__).parent / "static" / "static" / "js"
+    sources = list(bundle.glob("*.js")) if bundle.is_dir() else []
+    if not sources:
+        pytest.skip("bundle statique de Streamlit absent de cette installation")
+
+    forcage = re.compile(r'target:\w+\|\|"_blank"')
+    assert any(
+        forcage.search(f.read_text(encoding="utf-8", errors="ignore"))
+        for f in sources
+    ), (
+        "Streamlit n'impose plus _blank aux liens du markdown : relire "
+        "dashboard/utils/auth.py, target=\"_self\" n'est peut-etre plus utile."
+    )

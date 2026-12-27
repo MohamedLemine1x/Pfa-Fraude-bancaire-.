@@ -432,13 +432,16 @@ def _rediriger_vers_connexion(page: str | None = None) -> None:
         # Streamlit continue d'occuper une connexion et son etat cote serveur
         # tant que l'onglet n'est pas ferme a la main.
         #
-        # Une ancre posee par `st.markdown` vit dans le document principal, pas
-        # dans une iframe de composant, et sans attribut `target` elle navigue
-        # dans l'onglet courant. Streamlit ne reecrit la cible que des liens
-        # portant son marqueur interne `data-temp-href-target`, qu'il ajoute a
-        # ses propres liens markdown et jamais au HTML brut.
+        # Une ancre posee par `st.markdown` vit dans le document principal et
+        # non dans une iframe de composant, mais la retirer du bouton ne suffit
+        # pas : le composant React qui rend les liens du markdown impose
+        # `target: cible || "_blank"`, donc une ancre sans cible repart elle
+        # aussi dans un nouvel onglet. Il faut une cible explicite, que ce
+        # `||` conserve telle quelle. D'ou `target="_self"`, verifie par un
+        # clic reel dans un navigateur (voir rapport, section 44).
         st.markdown(
-            f'<a class="redir-bouton" href="{escape(url_connexion, quote=True)}">'
+            f'<a class="redir-bouton" target="_self"'
+            f' href="{escape(url_connexion, quote=True)}">'
             '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff"'
             ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
             '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>'

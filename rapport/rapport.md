@@ -53,6 +53,7 @@
 41. [Trois corrections d'architecture, et une quatrième que la première a révélée](#41-trois-corrections-darchitecture-et-une-quatrième-que-la-première-a-révélée)
 42. [Les trois corrections d'architecture restantes](#42-les-trois-corrections-darchitecture-restantes)
 43. [La déconnexion laissait un onglet orphelin derrière elle](#43-la-déconnexion-laissait-un-onglet-orphelin-derrière-elle)
+44. [Le correctif précédent était incomplet : Streamlit impose `_blank`](#44-le-correctif-précédent-était-incomplet--streamlit-impose-_blank)
 
 ---
 
@@ -5299,3 +5300,115 @@ qui nomme la cause épargne de le redécouvrir.
 `target="_blank"` sur l'ancre : 1 test rouge, celui qui porte exactement sur ce point.
 
 Suite complète : **446 réussis, 0 échec**.
+
+
+---
+
+## 44. Le correctif précédent était incomplet : Streamlit impose `_blank`
+
+### 44.1 Le signalement, répété
+
+La section 43 remplaçait `st.link_button` par une ancre brute et concluait à la
+vérification. L'utilisateur a répondu deux fois, en substance : *« lorsque je
+clique sur se connecter, un nouvel onglet s'ouvre »*. Le défaut n'avait pas
+bougé.
+
+### 44.2 Ce que mes vérifications ne pouvaient pas voir
+
+Les tests de la section 43 portaient sur le HTML **émis par le serveur**. Ils
+étaient verts, et ils avaient raison de l'être : le document envoyé ne contient
+aucun attribut `target`. J'avais aussi relu l'assainisseur de Streamlit et
+conclu que les liens du markdown n'étaient pas re-ciblés.
+
+Cette conclusion était fausse. Le raisonnement portait sur `st.html`, dont
+l'assainisseur emploie le marqueur `data-temp-href-target` — un chemin de code
+qui n'est pas celui de `st.markdown`. Toute la démonstration reposait sur la
+lecture du mauvais composant.
+
+Le défaut de méthode est net : une propriété qui concerne le **navigateur**
+avait été vérifiée sur le **serveur**, puis étayée par une lecture de code au
+lieu d'une mesure. Aucune des deux ne pouvait révéler l'erreur.
+
+### 44.3 Un vrai clic
+
+Un navigateur piloté a été lancé sur l'écran de sortie, pour y cliquer comme un
+utilisateur. Avant correctif :
+
+```
+ancre trouvee : 1
+  href   : http://localhost:5173
+  target : '_blank'          <-- alors que le serveur n'en envoie aucun
+onglets avant le clic : 1
+>>> UN NOUVEL ONGLET S'EST OUVERT : http://localhost:5173/
+onglets apres le clic : 2
+  onglet 0 : http://localhost:8501/
+  onglet 1 : http://localhost:5173/
+l'onglet d'origine a-t-il navigue ? non
+```
+
+Le défaut était reproduit en une mesure, après deux sections de raisonnement
+qui l'avaient manqué.
+
+### 44.4 La cause
+
+Le composant React qui rend les liens du markdown de Streamlit construit
+l'ancre ainsi :
+
+```js
+const { title, children, target, rel, ...reste } = props;
+return jsx("a", { href, title, target: target || "_blank",
+                  rel: rel || "noopener noreferrer", ...reste });
+```
+
+`target || "_blank"` : une ancre **sans** cible reçoit `_blank`. L'absence
+d'attribut, que la section 43 tenait pour la solution, est précisément le cas
+que Streamlit remplace. Cela vaut pour tout lien du markdown, y compris le HTML
+brut passé par `unsafe_allow_html`.
+
+Ce même `||` donne le remède : une cible explicite est conservée telle quelle.
+
+### 44.5 Le correctif
+
+```python
+st.markdown(
+    f'<a class="redir-bouton" target="_self"'
+    f' href="{escape(url_connexion, quote=True)}">'
+    ...
+)
+```
+
+Un attribut, `target="_self"`. Après redémarrage du serveur — le changement
+touche un module importé, que le rechargement à chaud de Streamlit ne
+réimporte pas — le même clic piloté donne :
+
+```
+  target : '_self'
+>>> aucun nouvel onglet
+onglets apres le clic : 1
+  onglet 0 : http://localhost:5173/
+l'onglet d'origine a-t-il navigue ? http://localhost:8501/ -> http://localhost:5173/
+```
+
+Un seul onglet, qui navigue sur place. La session Streamlit de l'onglet quitté
+est libérée au lieu de survivre à la déconnexion.
+
+### 44.6 Vérification
+
+Les six tests de la section 43 ont été repris : celui qui exigeait *l'absence*
+de cible demande maintenant `target="_self"`, et le commentaire du code, qui
+invoquait le marqueur `data-temp-href-target`, a été corrigé — il décrivait un
+mécanisme qui n'intervient pas ici.
+
+Un septième test a été ajouté comme **sentinelle** : il cherche le motif
+`target:<var>||"_blank"` dans le bundle de Streamlit. Si une version future
+cessait d'imposer `_blank`, ce test tomberait et signalerait que `target="_self"`
+est devenu superflu. Un correctif de contournement doit savoir annoncer sa
+propre péremption.
+
+Suite complète : **446 réussis, 0 échec**.
+
+**Ce que cette section retient.** Une vérification doit porter sur la couche où
+vit la propriété. Le HTML rendu par le serveur ne dit rien de ce que le
+navigateur en fait, et la lecture d'un code tiers n'est une preuve que si l'on
+a identifié le bon chemin de code. L'utilisateur, lui, mesurait au bon
+endroit — il a fallu deux allers-retours pour l'écouter.
