@@ -46,6 +46,7 @@
 34. [Audit des mécanismes de sécurité : cinq défauts, quatre corrigés ici](#34-audit-des-mécanismes-de-sécurité--cinq-défauts-quatre-corrigés-ici)
 35. [La confirmation de réinitialisation n'avait jamais abouti](#35-la-confirmation-de-réinitialisation-navait-jamais-abouti)
 36. [La suite de tests ne dépend plus d'un serveur lancé](#36-la-suite-de-tests-ne-dépend-plus-dun-serveur-lancé)
+37. [Une erreur serveur se présente enfin comme une erreur serveur](#37-une-erreur-serveur-se-présente-enfin-comme-une-erreur-serveur)
 
 ---
 
@@ -4543,3 +4544,97 @@ rester rouge tant qu'elle dure — c'est le seul test de la suite que `.env` con
   `test_reset_mdp.py` ont échoué à leur première exécution véritable. Ils n'étaient pas
   cassés par la migration : ils n'avaient simplement jamais tourné. C'est la même leçon
   qu'en section 35.3 — un chemin non éprouvé n'est pas un chemin qui fonctionne.
+
+---
+
+## 37. Une erreur serveur se présente enfin comme une erreur serveur
+
+### 37.1 La même méprise, deux fois
+
+Deux défauts sans rapport ont été diagnostiqués à côté cette semaine, et pour la même
+raison : tous deux se présentaient comme une panne de réseau.
+
+| Défaut | Ce que le front affichait |
+|---|---|
+| Mot de passe de plus de 72 octets (34.3) | « Le serveur ne repond pas » |
+| Confirmation de réinitialisation (35.1) | « Le serveur ne repond pas » |
+
+Dans les deux cas l'exception traversait `BaseHTTPMiddleware`, la connexion était
+réinitialisée, `fetch` échouait sans réponse HTTP — et le message de la section 32.4, exact
+sur le symptôme, désignait une cause fausse. Le temps perdu l'a été à vérifier que l'API
+était démarrée, alors qu'elle répondait et venait d'échouer.
+
+Un message d'erreur qui désigne la mauvaise cause coûte plus cher qu'un message vague.
+
+### 37.2 Le gestionnaire
+
+```python
+@app.exception_handler(Exception)
+async def erreur_non_prevue(request: Request, exc: Exception) -> JSONResponse:
+```
+
+Il journalise la trace complète, consigne l'incident à l'audit (`erreur_serveur`) et rend un
+500 en JSON. Le corps ne dit **rien** de l'erreur — ni type, ni trace, ni message, qui
+n'apprendraient qu'à un attaquant — mais porte l'identifiant de requête, qui permet de
+retrouver la trace dans le journal. Le client obtient de quoi signaler l'incident, et rien
+de plus.
+
+### 37.3 Deux en-têtes qu'il a fallu reposer à la main
+
+Un piège, découvert en vérifiant plutôt qu'en relisant : ce gestionnaire est installé dans
+`ServerErrorMiddleware`, qui **enveloppe toute la pile**. Sa réponse ne repasse donc par
+aucun de nos intergiciels, et n'héritait ni des en-têtes de sécurité ni de CORS.
+
+Le second manque était le plus grave. Sans `Access-Control-Allow-Origin`, le navigateur
+masque le 500 derrière une erreur CORS trompeuse : **le défaut de la section 13 serait
+réapparu à l'endroit même censé le rendre lisible.** La correction aurait remplacé un
+message faux par un autre.
+
+Les deux sont donc reposés dans le gestionnaire, l'origine n'étant renvoyée que si elle
+figure dans `ALLOWED_ORIGINS`.
+
+### 37.4 Vérification
+
+`tests/test_erreurs_serveur.py` — **15 tests**, sur une route qui échoue délibérément :
+le 500 est bien rendu, le corps est du JSON exploitable, il ne révèle ni le message ni le
+type ni la trace, l'identifiant de requête relie la réponse à l'audit, les huit en-têtes de
+sécurité sont présents, et l'en-tête CORS n'est renvoyé qu'à une origine connue.
+
+**Épreuve par mutation.** En neutralisant le décorateur, **12 tests sur 15** passent au
+rouge.
+
+### 37.5 Un piège de partage d'application
+
+Le premier jet de ces tests ouvrait son client avec un gestionnaire de contexte, comme la
+fixture `api` (section 36.2). Or `app` est partagée par toute la session de test : la
+**fermeture d'un second cycle de vie** remet `_db` et `_service` à `None`, et cinq tests
+d'autres modules tombaient ensuite en erreur — en passant parfaitement lorsqu'on exécutait
+leur fichier seul.
+
+La règle qui s'en dégage : **un seul cycle de vie par session**. Les tests qui n'ont besoin
+ni de la base ni du modèle construisent leur `TestClient` sans gestionnaire de contexte.
+
+### 37.6 Fidélité des doubles de test, en garde-fou
+
+La leçon de la section 35.3 est désormais tenue par un test plutôt que par la vigilance.
+`tests/test_hardening.py` vérifie, pour chaque double de `RegistreUtilisateurs`, que sa
+surface publique n'offre **rien que l'objet réel n'ait pas** :
+
+```python
+en_trop = surface - reelle
+assert not en_trop
+```
+
+Un double doit refléter la surface de ce qu'il remplace, et non celle dont le code appelant
+aurait besoin : sinon il ne valide plus l'intégration, il la masque. Le défaut de la
+section 35 tenait entièrement à cet écart.
+
+### 37.7 État de la suite
+
+| | Résultat |
+|---|---|
+| Sans serveur | 343 réussis, 21 ignorés, 1 échec |
+| Avec le serveur | 364 réussis, 1 échec, 0 ignoré |
+
+L'unique échec reste `test_comptes_par_defaut`, qui signale la divergence de `.env`
+(sections 29.4 et 35.6) et doit rester rouge tant qu'elle dure.

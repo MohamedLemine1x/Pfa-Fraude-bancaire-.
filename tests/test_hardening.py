@@ -320,3 +320,38 @@ def test_format_des_journaux_ecrit_par_toute_console():
     from src.logging_config import LOG_FORMAT
 
     LOG_FORMAT.encode("cp1252")
+
+
+# ── Fidelite des doubles de test ─────────────────────────────
+#
+# La confirmation de reinitialisation n'a jamais fonctionne, et quarante-deux
+# tests ne l'ont pas vu : le double `RegistreFactice` portait une methode
+# `set_password_hash` que la vraie facade n'a pas (rapport, section 35.3). Le
+# code appelant ecrivait donc dans le registre, ce qui passait en test et levait
+# `AttributeError` en service.
+#
+# Un double doit refleter la **surface** de ce qu'il remplace, et non celle dont
+# le code appelant aurait besoin : sinon il ne valide plus l'integration, il la
+# masque. Ce garde-fou ferme la categorie, pas seulement l'instance.
+
+DOUBLES = [
+    ("test_reset_mdp", "RegistreFactice"),
+    ("test_durcissement_jetons", "RegistreFactice"),
+]
+
+
+@pytest.mark.parametrize("module,classe", DOUBLES)
+def test_un_double_n_offre_rien_que_l_objet_reel_n_ait_pas(module, classe):
+    import importlib
+
+    from src.db.user_store import RegistreUtilisateurs
+
+    double = getattr(importlib.import_module(module), classe)
+    surface = {m for m in dir(double) if not m.startswith("_")}
+    reelle = {m for m in dir(RegistreUtilisateurs) if not m.startswith("_")}
+
+    en_trop = surface - reelle
+    assert not en_trop, (
+        f"{module}.{classe} offre {sorted(en_trop)}, que RegistreUtilisateurs "
+        "n'a pas : un test peut passer sur un comportement impossible en service."
+    )

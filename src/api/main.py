@@ -14,6 +14,7 @@ import pandas as pd
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -378,6 +379,58 @@ app.add_middleware(
     expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
     max_age=600,
 )
+
+
+# ═══════════════════════════════════════════════════════════
+# ERREURS NON PREVUES
+# ═══════════════════════════════════════════════════════════
+
+
+@app.exception_handler(Exception)
+async def erreur_non_prevue(request: Request, exc: Exception) -> JSONResponse:
+    """Rend un 500 en JSON au lieu de laisser l'exception traverser la pile.
+
+    Sans ce gestionnaire, une exception remontait a travers `BaseHTTPMiddleware`
+    et la connexion etait reinitialisee : `fetch` echouait sans reponse HTTP, et
+    le front affichait « Le serveur ne repond pas » — alors que le serveur
+    repondait, et venait d'echouer. La meprise s'est produite deux fois, pour
+    deux defauts sans rapport : un mot de passe de plus de 72 octets
+    (section 34.3) et la confirmation de reinitialisation (section 35.1). Dans
+    les deux cas elle a fait chercher du cote du reseau.
+
+    Le corps ne dit rien de l'erreur elle-meme — type, trace et chemin
+    n'apprendraient qu'a un attaquant — mais porte l'identifiant de requete, qui
+    permet de retrouver la trace dans le journal. La trace, elle, y est ecrite
+    en entier.
+    """
+    identifiant = request_fingerprint(request)
+    log.exception("Erreur non prevue | %s %s | requete=%s",
+                  request.method, request.url.path, identifiant)
+    audit("erreur_serveur", ip=_get_client_ip(request),
+          details={"chemin": request.url.path, "methode": request.method,
+                   "type": type(exc).__name__, "requete": identifiant})
+    # Ce gestionnaire est installe dans `ServerErrorMiddleware`, qui enveloppe
+    # toute la pile : la reponse ne repasse donc par aucun de nos intergiciels,
+    # et n'hériterait ni des en-tetes de securite ni de CORS. Les deux sont
+    # reposes ici.
+    #
+    # CORS surtout : sans `Access-Control-Allow-Origin`, le navigateur masque le
+    # 500 derriere une erreur CORS trompeuse — le defaut de la section 13, qui
+    # reapparaitrait ici meme.
+    entetes = dict(SECURITY_HEADERS)
+    entetes["X-Request-ID"] = identifiant
+    origine = request.headers.get("origin")
+    if origine in ALLOWED_ORIGINS:
+        entetes["Access-Control-Allow-Origin"] = origine
+        entetes["Access-Control-Allow-Credentials"] = "true"
+        entetes["Vary"] = "Origin"
+
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Erreur interne du serveur. L'incident est journalise.",
+                 "request_id": identifiant},
+        headers=entetes,
+    )
 
 
 # ═══════════════════════════════════════════════════════════
