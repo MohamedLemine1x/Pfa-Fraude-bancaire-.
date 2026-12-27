@@ -16,6 +16,9 @@ import re
 import sys
 import time
 from datetime import datetime
+# L'URL est interpolee dans un attribut HTML : elle est echappee, meme si elle
+# ne vient que de notre propre configuration et d'un chemin de page connu.
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
@@ -388,14 +391,16 @@ def _rediriger_vers_connexion(page: str | None = None) -> None:
         .redir-txt { font-size:13px; color:#6b6560; margin-top:14px; }
         .redir-retour { text-align:center; font-size:12px; color:#9a938b; margin-top:10px; }
         .redir-retour b { color:#6b6560; font-weight:700; }
-        a[data-testid="stBaseLinkButton-primary"] {
-            background:linear-gradient(135deg,#d4b050,#b8942e) !important;
-            border:none !important; border-radius:10px !important;
-            min-height:42px; box-shadow:0 2px 8px rgba(201,168,76,0.28) !important;
+        .redir-bouton {
+            display:flex; align-items:center; justify-content:center; gap:7px;
+            background:linear-gradient(135deg,#d4b050,#b8942e);
+            border-radius:10px; min-height:42px; text-decoration:none;
+            box-shadow:0 2px 8px rgba(201,168,76,0.28);
+            color:#fff; font-weight:700; font-size:14px;
+            font-family:'Inter',system-ui,sans-serif;
         }
-        a[data-testid="stBaseLinkButton-primary"] :is(p,span,div) {
-            color:#fff !important; font-weight:700 !important; font-size:14px !important;
-        }
+        .redir-bouton:hover { filter:brightness(1.06); text-decoration:none; }
+        .redir-bouton:visited, .redir-bouton:active { color:#fff; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -419,8 +424,28 @@ def _rediriger_vers_connexion(page: str | None = None) -> None:
     # presente donc un bouton, qui a l'avantage d'etre toujours fiable.
     gauche, centre, droite = st.columns([0.9, 1.4, 0.9])
     with centre:
-        st.link_button("Se connecter", url_connexion,
-                       icon=":material/login:", width="stretch", type="primary")
+        # Ancre brute, et non `st.link_button` : **celui-ci ouvre toujours un
+        # nouvel onglet**, sa documentation le dit en toutes lettres (« a new
+        # tab will be opened [...] This will create a new session »). Apres une
+        # deconnexion, l'utilisateur se retrouvait donc avec deux onglets : le
+        # nouveau sur React, et l'ancien reste sur le dashboard, dont la session
+        # Streamlit continue d'occuper une connexion et son etat cote serveur
+        # tant que l'onglet n'est pas ferme a la main.
+        #
+        # Une ancre posee par `st.markdown` vit dans le document principal, pas
+        # dans une iframe de composant, et sans attribut `target` elle navigue
+        # dans l'onglet courant. Streamlit ne reecrit la cible que des liens
+        # portant son marqueur interne `data-temp-href-target`, qu'il ajoute a
+        # ses propres liens markdown et jamais au HTML brut.
+        st.markdown(
+            f'<a class="redir-bouton" href="{escape(url_connexion, quote=True)}">'
+            '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff"'
+            ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>'
+            '<polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>'
+            '</svg>Se connecter</a>',
+            unsafe_allow_html=True,
+        )
         if retour != "/":
             # Annoncer la destination : l'utilisateur quitte le dashboard pour
             # un autre service, et doit savoir qu'il y reviendra au bon endroit.

@@ -52,6 +52,7 @@
 40. [`--host ::` ne rendait l'API joignable qu'en IPv6](#40---host--ne-rendait-lapi-joignable-quen-ipv6)
 41. [Trois corrections d'architecture, et une quatrième que la première a révélée](#41-trois-corrections-darchitecture-et-une-quatrième-que-la-première-a-révélée)
 42. [Les trois corrections d'architecture restantes](#42-les-trois-corrections-darchitecture-restantes)
+43. [La déconnexion laissait un onglet orphelin derrière elle](#43-la-déconnexion-laissait-un-onglet-orphelin-derrière-elle)
 
 ---
 
@@ -5209,3 +5210,92 @@ Le projet porte **deux interfaces** — React pour l'authentification, Streamlit
 Un front unique le ferait disparaître, avec ses 60 secondes, son usage unique et les tests
 qui les gardent. C'est une réécriture sans rapport d'ampleur avec le reste, pour un gain
 surtout esthétique, et elle n'est pas entreprise. Le choix est assumé, non subi.
+
+---
+
+## 43. La déconnexion laissait un onglet orphelin derrière elle
+
+### 43.1 Le signalement
+
+« Lors de la déconnexion, je suis redirigé vers une page qui donne un bouton vers l'accueil ;
+après, il me crée une nouvelle page qui perd les ressources. »
+
+Le diagnostic n'a demandé aucune hypothèse : la réponse est dans la documentation de
+Streamlit, à l'entrée `st.link_button`.
+
+> *When clicked, **a new tab will be opened** to the specified URL. This will create a new
+> session for the user if directed within the app.*
+
+L'écran de sortie présentait précisément un `st.link_button`. Cliquer dessus ouvrait React
+dans un **nouvel onglet**, et laissait l'ancien sur le dashboard déconnecté. Se reconnecter
+ensuite y ajoutait une session de plus.
+
+### 43.2 Ce que l'onglet orphelin retenait vraiment
+
+Il faut être exact sur l'ampleur, car le signalement parle de ressources perdues.
+
+| | Dupliqué par l'onglet orphelin ? |
+|---|---|
+| Les transactions et alertes en cache | **non** — `@st.cache_data` est global au serveur, partagé entre sessions |
+| La session Streamlit (WebSocket, exécuteur de script, file de messages) | **oui**, une par onglet |
+| `st.session_state` | oui, mais il ne porte que dix-neuf clés scalaires |
+| Les jetons d'API | **non** — `logout` les révoque avant d'oublier |
+
+Le coût réel n'est donc pas la mémoire des données mais une session inactive par onglet
+abandonné, conservée tant que l'onglet n'est pas fermé à la main — et, surtout, la confusion
+de se retrouver avec deux onglets dont l'un ment sur l'état de la connexion. Du point de vue
+de la sécurité, l'onglet orphelin est inoffensif : il ne porte plus aucun jeton.
+
+### 43.3 Pourquoi un bouton, à l'origine
+
+Le choix n'était pas arbitraire. Un commentaire du code l'expliquait : une redirection
+automatique depuis un composant Streamlit est bloquée, l'iframe étant en bac à sable. C'est
+exact, et le bac à sable a été relu :
+
+```
+["allow-forms", "allow-modals", "allow-popups", "allow-popups-to-escape-sandbox",
+ "allow-same-origin", "allow-scripts", "allow-downloads"]
+```
+
+`allow-top-navigation` n'y figure pas : une iframe de composant ne peut pas faire naviguer
+la fenêtre principale. Le raisonnement d'origine tenait. Ce qui lui manquait, c'est qu'une
+troisième voie existe.
+
+### 43.4 La troisième voie, vérifiée et non supposée
+
+Une ancre posée par `st.markdown(unsafe_allow_html=True)` vit dans le **document
+principal**, pas dans une iframe. Sans attribut `target`, elle navigue dans l'onglet
+courant.
+
+Restait une inconnue : Streamlit réécrit-il la cible des liens ? La réponse est dans son
+assainisseur, et elle est conditionnelle :
+
+```js
+addHook("afterSanitizeAttributes", function (a) {
+  a instanceof HTMLElement && a.hasAttribute(Pe) &&
+    (a.setAttribute("target", "_blank"), ...)
+})
+```
+
+avec `Pe = "data-temp-href-target"`, un marqueur interne que Streamlit ajoute à ses
+**propres** liens markdown. Une ancre brute ne le porte pas : sa cible n'est pas touchée.
+Le point méritait d'être lu dans le code plutôt que supposé, car tout le correctif en
+dépend.
+
+### 43.5 Vérification
+
+`tests/test_retour_apres_deconnexion.py` — 6 tests sur le HTML rendu. Ils ne remplacent pas
+un essai au navigateur, et le rapport le dit : ils tiennent la propriété vérifiée une fois
+dans l'assainisseur, à savoir qu'une ancre sans `target` reste dans l'onglet. Ils vérifient
+que le retour est bien une ancre, qu'elle ne porte **aucune** cible, qu'elle pointe vers le
+front, que l'URL est échappée dans l'attribut, et qu'aucun `st.link_button` ne réapparaît
+nulle part dans le dashboard.
+
+Le dernier point est le garde-fou qui compte : le défaut ne venait pas d'une erreur de
+raisonnement mais d'un comportement par défaut non documenté à l'endroit de l'appel. Un test
+qui nomme la cause épargne de le redécouvrir.
+
+**Épreuves par mutation.** Réintroduire `st.link_button` : 1 test rouge. Poser
+`target="_blank"` sur l'ancre : 1 test rouge, celui qui porte exactement sur ce point.
+
+Suite complète : **446 réussis, 0 échec**.
