@@ -10,7 +10,7 @@ accents. Toute évolution est documentée dans `rapport/rapport.md`.
 
 ## Déjà traité
 
-Le détail figure dans `rapport/rapport.md`, sections 19 à 38.
+Le détail figure dans `rapport/rapport.md`, sections 19 à 39.
 
 | Point | Section |
 |---|---|
@@ -48,6 +48,7 @@ Le détail figure dans `rapport/rapport.md`, sections 19 à 38.
 | Suite de tests portée en mémoire par TestClient : 87 tests ignorés en silence sans serveur, 66 désormais exécutés ; l'autorisation ne dépend plus de `.env` | 36 |
 | Gestionnaire d'exception global : une erreur serveur rendait une connexion coupée, donc un message de panne réseau ; en-têtes de sécurité et CORS reposés ; fidélité des doubles en garde-fou | 37 |
 | `/predict` n'avait jamais rendu un score : fusion des variables de graphe refaite à la main et fausse, Node2Vec jamais chargé, colonnes retirées au lieu d'être posées à zéro, tables de fréquence jamais persistées (114 verdicts sur 5000) | 38 |
+| Schéma d'architecture au README (Mermaid) ; deux affirmations fausses corrigées en le vérifiant : débit par IP seulement, et périmètre de l'analyste | 39 |
 
 ---
 

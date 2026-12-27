@@ -27,20 +27,112 @@ L'analyse complète et l'ablation qui le démontre sont dans le rapport (section
 
 ## Architecture
 
-```
-Navigateur ──> React + Vite (5173)     authentification
-                 │  jeton de remise à usage unique
-                 ▼
-           Streamlit (8501)           les écrans d'analyse
-                 │  JWT à chaque appel
-                 ▼
-            FastAPI (8010)             autorisation et données
-                 │
-                 ▼
-     SQLite (alertes, sécurité) + parquet + modèle
+### Composants et flux de données
+
+```mermaid
+flowchart TB
+    subgraph nav ["Navigateur"]
+        React["React + Vite — :5173<br/>connexion, mot de passe oublié"]
+        Stream["Streamlit — :8501<br/>10 écrans d'analyse"]
+    end
+
+    subgraph api ["API FastAPI — :8010"]
+        MW["Pile d'intergiciels<br/>CORS · CSRF · en-têtes · débit · audit"]
+        Routes["25 routes REST<br/>/alerts · /predict · /stats · /api/admin/*"]
+        Authz["authz.py<br/>règles d'accès, source unique"]
+        Service["fraud_service.py<br/>assemblage des variables, scoring"]
+    end
+
+    subgraph data ["Données — jamais lues par le dashboard"]
+        Alerts[("alerts.db<br/>alertes, contestations, lectures")]
+        Secu[("security.db<br/>comptes, sessions, audit, compteurs")]
+        Artefacts["models/ + data/processed/<br/>modèle, variables de graphe,<br/>plongements, tables de fréquence"]
+    end
+
+    subgraph offline ["Hors ligne — entraînement"]
+        Paysim[/"PaySim<br/>6,36 M transactions"/]
+        Pipeline["train_pipeline.py<br/>retrain_without_leak.py<br/>build_frequency_maps.py"]
+    end
+
+    React -- "JWT + jeton de remise" --> Stream
+    React --> MW
+    Stream -- "JWT à chaque appel" --> MW
+    MW --> Routes
+    Routes --> Authz
+    Routes --> Service
+    Routes --> Alerts
+    Routes --> Secu
+    Service --> Artefacts
+    Paysim --> Pipeline
+    Pipeline --> Artefacts
+
+    style Authz fill:#fde68a,stroke:#b45309,color:#1f2937
+    style data fill:#f1f5f9,stroke:#94a3b8,color:#1f2937
+    style offline fill:#f8fafc,stroke:#cbd5e1,color:#1f2937
 ```
 
-Le dashboard ne lit aucune donnée directement : tout passe par l'API.
+**Le dashboard ne lit aucune donnée directement** : ni base, ni parquet, ni modèle. Tout passe par l'API, ce qui garde l'autorisation en un seul endroit. `authz.py` est d'ailleurs importé par les deux : le dashboard l'utilise pour n'afficher que les écrans permis, l'API pour refuser tout le reste. Masquer un bouton n'est pas une protection ; la décision est reprise côté serveur.
+
+### Le passage de React à Streamlit
+
+Deux serveurs distincts, donc deux origines : le JWT obtenu dans l'un ne suit pas dans l'autre. Un jeton de remise à usage unique, valable 60 secondes, fait le pont.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Utilisateur
+    participant R as React (:5173)
+    participant A as FastAPI (:8010)
+    participant S as Streamlit (:8501)
+
+    U->>R: identifiants
+    R->>A: POST /api/auth/login
+    A-->>R: JWT d'accès + cookie de rafraîchissement
+    R->>A: POST /api/auth/handoff
+    A-->>R: handoff_token (usage unique, 60 s)
+    R->>S: redirection vers /?t=handoff_token
+    S->>A: POST /api/auth/handoff/consume
+    A-->>S: JWT d'accès
+    Note over A: le jeton est brûlé —<br/>un rejeu répond 401
+    S->>A: GET /alerts (JWT)
+    A-->>S: seulement ce que le rôle autorise
+```
+
+### La pile d'intergiciels, dans son ordre
+
+L'ordre n'est pas décoratif : deux défauts documentés en découlent (rapport, sections 13 et 37).
+
+```
+  requête                                                      réponse
+     │                                                            ▲
+     ▼  ServerErrorMiddleware  500 lisible, hors de toute la pile │
+     ▼  CORS                   ajouté en dernier, exécuté en 1er  │
+     ▼  CSRF                   double soumission signée           │
+     ▼  En-têtes de sécurité   CSP, nosniff, frame-options        │
+     ▼  Limitation de débit    par IP, en-têtes façon Cloudflare  │
+     ▼  Journal d'audit        chaîné, vérifiable                 │
+     ▼  TrustedHost            hôtes autorisés                    │
+     └─────> route ──> authz.py ──> données ────────────────────── 
+```
+
+Chaque couche traverse la suivante à l'aller et la retraverse au retour : c'est ainsi que les en-têtes de sécurité se posent sur une réponse déjà écrite par la route.
+
+Le verrouillage après échecs répétés, lui, ne vit pas dans cette pile mais dans le gestionnaire de connexion : il compte par **compte** autant que par adresse, sans quoi changer d'IP suffirait à le contourner.
+
+**CORS est ajouté en dernier pour s'exécuter en premier.** Sans cela, un rejet CSRF, un 429 ou un 401 court-circuite la pile et part sans en-tête `Access-Control-Allow-Origin` : le navigateur affiche une erreur CORS trompeuse à la place du vrai code. Le gestionnaire d'erreur 500, lui, siège **en dehors** de la pile et doit reposer ces en-têtes à la main, pour la même raison.
+
+### Les quatre rôles
+
+| Rôle | Périmètre de données | Actions propres |
+|---|---|---|
+| `admin` | les agrégats et l'état de la plateforme, **aucune ligne nominative** | comptes, sessions, purge, journal d'audit |
+| `responsable` | toutes les transactions et alertes | réaffecter un dossier, clore une contestation, piloter |
+| `analyst` | toutes les transactions et alertes | commenter, qualifier, s'attribuer un dossier libre |
+| `client` | ses propres opérations et alertes | contester une alerte |
+
+Analyste et responsable partagent le même périmètre de données : on n'arbitre pas des dossiers sur des agrégats. Ce qui les distingue est l'écran de pilotage et le droit de **donner** un dossier à quelqu'un d'autre — celui qui a instruit une décision n'arbitre pas la contestation de sa propre décision.
+
+L'administrateur, lui, n'y figure pas : il exploite la plateforme sans instruire aucun dossier. Un administrateur qui lirait toutes les transactions nominatives **et** pourrait purger le journal d'audit serait en mesure d'effacer la trace de ce qu'il a consulté. La frontière passe entre le dispositif et les données, pas entre les rôles.
 
 ## Lancer le projet
 

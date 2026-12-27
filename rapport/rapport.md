@@ -48,6 +48,7 @@
 36. [La suite de tests ne dépend plus d'un serveur lancé](#36-la-suite-de-tests-ne-dépend-plus-dun-serveur-lancé)
 37. [Une erreur serveur se présente enfin comme une erreur serveur](#37-une-erreur-serveur-se-présente-enfin-comme-une-erreur-serveur)
 38. [`/predict` n'avait jamais rendu un score](#38-predict-navait-jamais-rendu-un-score)
+39. [Un schéma d'architecture, et ce qu'il a fallu vérifier pour l'écrire](#39-un-schéma-darchitecture-et-ce-quil-a-fallu-vérifier-pour-lécrire)
 
 ---
 
@@ -4816,3 +4817,52 @@ divergence de `.env`.
 réentraînement laisserait en place des comptes d'opérations établis pour un autre
 découpage : le service servirait des variables périmées sans que rien ne le signale, ce qui
 est exactement la forme de panne que cette section documente.
+
+---
+
+## 39. Un schéma d'architecture, et ce qu'il a fallu vérifier pour l'écrire
+
+### 39.1 Ce qui a été ajouté
+
+Le README ne portait qu'un schéma de quatre lignes. Il en porte désormais trois, en
+Mermaid — rendu nativement par GitHub, donc lisible sans image à maintenir :
+
+1. **Composants et flux de données** : les deux interfaces, la pile de l'API, les deux bases
+   SQLite, les artefacts, et la chaîne d'entraînement hors ligne qui les produit.
+2. **Le passage de React à Streamlit** : un diagramme de séquence du jeton de remise à usage
+   unique, qui est la pièce la moins évidente du dispositif.
+3. **La pile d'intergiciels dans son ordre**, en ASCII, avec le chemin aller et retour.
+
+S'y ajoutent le tableau des quatre rôles et l'invariant central : le dashboard ne lit ni
+base, ni parquet, ni modèle.
+
+### 39.2 Deux affirmations fausses, attrapées en vérifiant
+
+Un schéma d'architecture se rédige de mémoire et c'est là son danger : il décrit alors
+l'intention, pas le code. Deux énoncés du premier jet étaient faux.
+
+**« Limitation de débit par IP et par compte. »** `RateLimitMiddleware` ne compte que par
+adresse. Le verrouillage par compte existe bien, mais il vit dans le gestionnaire de
+connexion, pas dans la pile. Les confondre aurait laissé croire que changer d'adresse ne
+contourne rien, alors que c'est précisément la raison pour laquelle le second mécanisme
+existe.
+
+**« L'analyste voit les alertes de son portefeuille. »** Faux : `ROLES_ANALYSE` donne à
+l'analyste le même périmètre de données qu'au responsable. Ce qui les sépare est l'écran de
+pilotage et le droit de réaffecter un dossier. Un lecteur du README aurait déduit un
+cloisonnement par portefeuille qui n'est pas implémenté.
+
+Les deux ont été corrigées contre `src/api/main.py` et `src/api/authz.py`.
+
+### 39.3 Vérification du rendu
+
+Un diagramme que GitHub refuse d'afficher est un défaut visible. Les deux blocs Mermaid ont
+donc été passés à l'analyseur de Mermaid lui-même, et non relus à l'œil :
+
+```
+bloc 1 : analyse OK      (flowchart TB)
+bloc 2 : analyse OK      (sequenceDiagram)
+```
+
+Les balises `<i>` et `<b>` du premier jet ont par ailleurs été retirées : seul `<br/>` est
+garanti dans un libellé Mermaid.
