@@ -50,6 +50,7 @@ pip install -r requirements.txt -r dashboard/requirements.txt
 # Données : PaySim depuis Kaggle (clé API dans ~/.kaggle/kaggle.json)
 bash setup_data.sh
 python src/train_pipeline.py          # ou : python src/seed_demo.py pour des données de démonstration
+python -m src.build_frequency_maps     # tables de fréquence par compte, requises par /predict
 
 # Trois services, dans cet ordre. Les variables de .env doivent être chargées
 # pour l'API : set -a && . ./.env && set +a
@@ -61,6 +62,8 @@ cd frontend && npm install && npm run dev
 ```
 
 **`--host ::` n'est pas facultatif.** Le serveur Vite annonce `localhost:5173` mais n'écoute qu'en IPv6 (`[::1]`). La page appelle donc l'API sur `localhost:8010`, c'est-à-dire `::1`, où une API lancée sur le port par défaut d'uvicorn — IPv4 seulement — n'écoute pas : le navigateur affiche « Failed to fetch ». `--host ::` rend l'API joignable par le même nom que la page. Joindre l'API par une adresse IPv6 littérale (`http://[::1]:8010`) répond en revanche 400, et c'est sans remède : `TrustedHostMiddleware` coupe l'en-tête `Host` au premier deux-points. Détails au rapport, section 32.
+
+**`build_frequency_maps` n'est pas facultatif non plus** si l'on veut utiliser `/predict`. Quatre des 59 variables du modèle comptent les opérations par compte sur la période d'entraînement ; l'entraînement les calculait puis les jetait, et l'API les posait à zéro, ce qui faisait basculer 114 verdicts sur 5000. Le script les reconstitue sans réentraîner — le découpage est temporel, donc reproductible. Détails au rapport, section 38.
 
 Les mots de passe des comptes de démonstration sont lus dans `.env` (`FRAUDSCORE_PWD_*`), qui n'est pas versionné. Les plongements node2vec exigent `numpy<2` et s'installent à part avec `requirements-graph.txt` (voir le fichier).
 

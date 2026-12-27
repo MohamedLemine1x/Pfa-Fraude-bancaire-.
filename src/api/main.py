@@ -7,6 +7,7 @@ import os
 import sys
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -228,6 +229,8 @@ async def lifespan(app: FastAPI):
             model_path=MODELS_DIR / "best_model.joblib",
             feature_names_path=MODELS_DIR / "feature_names.json",
             graph_features_path=DATA_DIR / "processed" / "graph_features.parquet",
+            node2vec_path=DATA_DIR / "processed" / "node2vec_embeddings.parquet",
+            frequency_dir=DATA_DIR / "processed",
         )
         log.info("Model loaded: %s", MODELS_DIR / "best_model.joblib")
     else:
@@ -759,12 +762,22 @@ async def predict(
         for _, row in scored.iterrows()
     ]
 
-    alerts_df = _service.get_alerts(scored)
+    # Prefixe horodate : les identifiants de l'amorcage commencent tous a
+    # ALT-1000, et `INSERT OR IGNORE` perdait en silence toute alerte predite
+    # qui retombait sur un numero deja pris. Le tirage de statut et d'analyste
+    # est reserve a la demonstration (voir `get_alerts`).
+    alerts_df = _service.get_alerts(
+        scored,
+        prefixe=f"ALT-P{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}-",
+        premier=1,
+        amorcage=False,
+    )
     if not alerts_df.empty:
         records = alerts_df.to_dict("records")
         for r in records:
             r["timestamp"] = str(r.get("timestamp", ""))
         _db.insert_alerts(records)
+        log.info("Enregistre %d alerte(s) issues de /predict", len(records))
 
     return PredictResponse(count=len(items), scored_transactions=items)
 

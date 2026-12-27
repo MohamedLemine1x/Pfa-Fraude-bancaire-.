@@ -20,6 +20,10 @@ class TransactionInput(BaseModel):
     newbalanceOrig: float = 0.0
     oldbalanceDest: float = 0.0
     newbalanceDest: float = 0.0
+    # Signal faible retenu par le modele (`is_flagged_fraud`). Absent de la
+    # requete, il valait zero sans que personne ne l'ait decide : le defaut est
+    # desormais explicite et le client peut le renseigner.
+    isFlaggedFraud: int = 0
 
 
 class PredictRequest(BaseModel):

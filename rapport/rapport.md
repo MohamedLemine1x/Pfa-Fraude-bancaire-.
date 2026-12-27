@@ -47,6 +47,7 @@
 35. [La confirmation de réinitialisation n'avait jamais abouti](#35-la-confirmation-de-réinitialisation-navait-jamais-abouti)
 36. [La suite de tests ne dépend plus d'un serveur lancé](#36-la-suite-de-tests-ne-dépend-plus-dun-serveur-lancé)
 37. [Une erreur serveur se présente enfin comme une erreur serveur](#37-une-erreur-serveur-se-présente-enfin-comme-une-erreur-serveur)
+38. [`/predict` n'avait jamais rendu un score](#38-predict-navait-jamais-rendu-un-score)
 
 ---
 
@@ -4638,3 +4639,180 @@ section 35 tenait entièrement à cet écart.
 
 L'unique échec reste `test_comptes_par_defaut`, qui signale la divergence de `.env`
 (sections 29.4 et 35.6) et doit rester rouge tant qu'elle dure.
+
+---
+
+## 38. `/predict` n'avait jamais rendu un score
+
+### 38.1 Le diagnostic a changé de nature
+
+L'intention de départ était de reconstruire le pipeline de variables de graphe :
+`graph_features.parquet` ne contient pas de colonne `nameOrig`, et le service joignait
+dessus. La reconstruction s'est révélée inutile. **Les artefacts sont corrects et les
+fonctions de jointure existent déjà** — `merge_graph_features` et
+`merge_node2vec_features`, dans `src/graph/`, utilisées par le script d'entraînement comme
+par celui qui reconstruit l'échantillon du tableau de bord.
+
+`src/api/fraud_service.py` ne les appelait pas. Il refaisait la fusion à la main, et la
+refaisait faux :
+
+```python
+featured = featured.merge(self.graph_features, on="nameOrig", how="left")
+```
+
+Les deux tables sont indexées par `account`, pas par `nameOrig` : `KeyError`, donc 500, donc
+« Le serveur ne repond pas » au front. Le défaut n'était pas dans le pipeline mais dans sa
+duplication.
+
+Et une jointure unique n'aurait pas suffi. Le modèle attend chaque variable **deux fois**,
+une fois par l'émetteur et une fois par le destinataire : `orig_pagerank` et
+`dest_pagerank`, `orig_n2v_0` à `dest_n2v_15`. C'est précisément ce que font les fonctions
+de `src/graph/`.
+
+### 38.2 Quatre défauts, dont trois cachés derrière le premier
+
+| | Défaut | Conséquence |
+|---|---|---|
+| 1 | Fusion refaite à la main, `on="nameOrig"` | `KeyError` → 500 |
+| 2 | Plongements Node2Vec jamais chargés | 32 des 59 variables à zéro |
+| 3 | Colonnes manquantes **retirées** au lieu d'être posées à zéro | matrice décalée, score faux et plausible |
+| 4 | Tables de fréquence jamais persistées | 4 variables à zéro |
+
+Le défaut n° 3 est le plus insidieux :
+
+```python
+cols = [c for c in self.feature_names if c in featured.columns]
+```
+
+Retirer une colonne décale toutes les suivantes. Le modèle reçoit alors `dest_pagerank` à
+la place de `orig_betweenness`, rend un score parfaitement plausible, et **rien ne le
+signale**. Le code qui reconstruit l'échantillon du tableau de bord, lui, posait bien les
+absentes à zéro en gardant l'ordre : la bonne version existait à vingt lignes de là.
+
+### 38.3 Pourquoi 42 tests ne l'avaient pas vu
+
+Pour la même raison qu'à la section 35 : le seul chemin qui exerçait le scoring
+l'esquivait. L'amorcage de la démonstration lit `dashboard_sample.parquet`, dont les scores
+sont **déjà calculés** :
+
+```python
+scored = _service.score_transactions(df) if "ml_score" not in df.columns else df
+```
+
+La colonne est présente, donc la branche n'est jamais prise. Le modèle était chargé, l'API
+répondait, le tableau de bord affichait 296 alertes — et aucune ligne de scoring ne
+s'exécutait.
+
+### 38.4 Ce que l'absence des tables de fréquence coûtait, mesuré
+
+Quatre variables — `orig_tx_count`, `orig_avg_amount`, `dest_tx_count`, `dest_avg_amount` —
+comptent les opérations par compte sur la période d'entraînement.
+`src/retrain_without_leak.py` les calcule puis les jette : l'API n'avait aucun moyen de les
+reconstituer.
+
+L'échantillon du tableau de bord porte les scores calculés à l'entraînement, ce qui donne
+une référence. Sur ses 5000 lignes :
+
+| Tables de fréquence | Écart moyen | Écart max | Verdicts qui basculent |
+|---|---|---|---|
+| Absentes (état constaté) | 0,0456 | **0,9919** | **114 / 5000** |
+| Complètes | 0,0035 | 0,3508 | 12 / 5000 |
+| Élaguées (retenu) | 0,0036 | 0,5249 | 12 / 5000 |
+
+Un écart maximal de 0,99 : le score pouvait être l'exact inverse du bon.
+
+**Les tables sont reproductibles sans réentraîner.** Le découpage est temporel — étapes 1 à
+490 — et non aléatoire : `src/build_frequency_maps.py` relit le jeu brut et recalcule
+exactement la même population. Confirmation : le découpage rend 196 601 lignes de test, et
+`best_model.json` totalise `tp + fp + fn + tn = 1488 + 80 + 660 + 194373 = 196 601`.
+
+**Élagage.** Seuls les comptes vus plus d'une fois sont conservés ; pour les autres,
+`apply_frequency_features` retombe sur un compte à 1 et une moyenne égale au montant
+présenté, ce qui est déjà la valeur juste d'un compte inconnu. Le tableau ci-dessus montre
+que l'écart est nul. Le gain est considérable : 6 036 138 comptes émetteurs ramenés à
+**8 419**, 2 580 756 destinataires à 436 509.
+
+Un détail d'implémentation valait d'être corrigé : l'index hérite du type `category` de
+`nameOrig` et traîne ses six millions de modalités, soit 47 Mo pour 8 419 lignes. Converti
+en chaînes, le fichier tombe à 0,14 Mo.
+
+### 38.5 Le résidu de 12 lignes s'explique entièrement
+
+Avec les tables, 12 verdicts sur 5000 s'écartaient encore de la référence. En recalculant
+les tables sur **tout** le jeu — ce que fait `src/rebuild_dashboard_sample.py` à sa ligne
+71 — la reproduction devient **exacte : 0 désaccord sur 5000, écart maximal 0,0000**.
+
+Le résidu venait donc entièrement de là, et il désigne une inconsistance méthodologique du
+script d'échantillonnage, non du service : compter les opérations sur la période de test
+revient à y regarder pour scorer. **L'API conserve les tables d'entraînement**, qui sont
+celles que le modèle a vues. Les scores stockés dans l'échantillon sont, eux, très
+légèrement optimistes.
+
+### 38.6 Le gestionnaire d'exception a payé le jour même
+
+Une fois la fusion corrigée, `/predict` a rendu non pas un score mais ceci :
+
+```json
+{"detail": "Erreur interne du serveur. L'incident est journalise.",
+ "request_id": "7b7a12c42cc08a50b3a54a84"}
+```
+
+C'est la section 37 à l'œuvre : un 500 lisible au lieu d'une connexion coupée, et un
+identifiant pour retrouver la trace. Le défaut suivant est apparu immédiatement au lieu de
+se déguiser une troisième fois en panne de réseau.
+
+`get_alerts` lisait `tx["timestamp"]`, colonne qu'une requête de prédiction ne porte pas :
+elle décrit une opération par son `step`, l'heure simulée. L'horodatage s'en déduit, suivant
+la convention du script d'entraînement.
+
+### 38.7 Deux comportements de démonstration qui fuyaient en production
+
+En réparant ce chemin, deux défauts de fond sont apparus dans `get_alerts`, tous deux nés
+de la confusion entre peupler une démonstration et enregistrer une vraie alerte.
+
+**Les identifiants entraient en collision.** Ils étaient toujours `ALT-1000`, `ALT-1001`...
+Or l'amorcage occupe déjà ces numéros, et `insert_alerts` écrit en `INSERT OR IGNORE` :
+toute alerte prédite était **perdue en silence**. L'appelant fournit désormais un préfixe
+horodaté.
+
+**Les statuts et les analystes étaient tirés au sort.** Acceptable pour meubler un tableau
+de bord crédible ; appliqué à une prédiction réelle, cela inventait un dossier déjà
+instruit — parfois `CONFIRME` — et l'attribuait à un analyste au hasard. Une alerte prédite
+naît désormais `EN_ATTENTE` et sans analyste. Le paramètre `amorcage` nomme la distinction
+plutôt que de la laisser implicite.
+
+### 38.8 Vérification
+
+Bout en bout, sur une transaction connue du graphe et une transaction anodine :
+
+```
+200  C1013293880 → 0,9959  ELEVE
+     C999999999 → 0,0001  FAIBLE
+ALT-P20261227173942080345-1 | EN_ATTENTE | analyste : aucun | 2024-01-01 01:00:00
+```
+
+`tests/test_scoring.py` — **18 tests** : la jointure des deux côtés vérifiée par égalité
+avec la table plutôt que par « non nul » (un `in_degree` de 0 est la valeur juste d'un
+compte qui n'émet que) ; les plongements distincts de part et d'autre ; un compte inconnu
+reçoit zéro sans erreur ; l'ordre des colonnes préservé même en retirant deux variables ;
+le scoring discrimine ; la reproduction de l'échantillon ; l'horodatage déduit du `step` ;
+l'alerte prédite `EN_ATTENTE` et sans collision ; `/predict` bout en bout.
+
+**Épreuve par mutation.** Chacun des quatre défauts est attrapé :
+
+| Mutation rétablie | Tests rouges |
+|---|---|
+| Fusion d'origine, sans Node2Vec | 5 / 18 |
+| Ne garder que les colonnes présentes | 5 / 18 |
+| Tirage au sort pour toute alerte | 2 / 18 |
+| Tables de fréquence ignorées | 2 / 18 |
+
+Suite complète : **384 réussis, 1 échec** — toujours `test_comptes_par_defaut` et la
+divergence de `.env`.
+
+### 38.9 Les tables restent solidaires du modèle
+
+`src/retrain_without_leak.py` persiste désormais les tables qu'il calcule. Sans cela, un
+réentraînement laisserait en place des comptes d'opérations établis pour un autre
+découpage : le service servirait des variables périmées sans que rien ne le signale, ce qui
+est exactement la forme de panne que cette section documente.

@@ -35,6 +35,7 @@ from src.preprocessing.features import (
     engineer_features, compute_frequency_features, apply_frequency_features,
 )
 from src.preprocessing.splitter import split_data
+from src.build_frequency_maps import enregistrer_tables
 from src.graph.features import merge_graph_features
 from src.graph.node2vec_features import merge_node2vec_features
 
@@ -76,6 +77,9 @@ def main() -> None:
              len(train_df), len(val_df), len(test_df))
 
     freq_maps = compute_frequency_features(train_df)
+    # Persistees des maintenant : l'API en a besoin a l'inference, et elles
+    # doivent correspondre au decoupage de ce modele-ci (section 38.4).
+    enregistrer_tables(freq_maps, PROCESSED)
 
     # Sous-echantillonnage des negatifs d'entrainement uniquement : le jeu de
     # test reste integral, donc les metriques restent honnetes.
