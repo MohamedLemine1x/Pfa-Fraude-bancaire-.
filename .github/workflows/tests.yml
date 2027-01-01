@@ -30,6 +30,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r dashboard/requirements.txt pytest
 
+      - name: Generer le jeu de demonstration
+        # PaySim et la base d'alertes ne sont pas versionnes. Sans donnees, les
+        # tests d'autorisation n'ont aucun dossier sur lequel porter.
+        run: python3 src/seed_demo.py
+
       - name: Lancer les tests
         # -ra : le resume liste les tests ignores et leur motif, pour qu'un
         # skip massif (API absente) reste visible plutot que silencieux.

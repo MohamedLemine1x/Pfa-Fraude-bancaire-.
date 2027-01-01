@@ -143,6 +143,8 @@ def peut_voir_donnees_globales(role: str) -> bool:
 
 def filtrer_transactions(df: pd.DataFrame, role: str, compte: str = "") -> pd.DataFrame:
     """Restreint les transactions au perimetre du role."""
+    if df.empty:  # echantillon absent : table sans colonnes, rien a filtrer
+        return df
     if peut_voir_donnees_globales(role):
         return df
     if role == "client" and compte:
@@ -153,6 +155,8 @@ def filtrer_transactions(df: pd.DataFrame, role: str, compte: str = "") -> pd.Da
 
 def filtrer_alertes(al: pd.DataFrame, role: str, compte: str = "") -> pd.DataFrame:
     """Restreint les alertes au perimetre du role."""
+    if al.empty:
+        return al
     if peut_voir_donnees_globales(role):
         return al
     if role == "client" and compte:

@@ -401,3 +401,25 @@ def test_reponse_client_refusee_sur_un_dossier_clos(api, jetons):
     r = api.post(f"/alerts/{closes[0]['alert_id']}", {"client_response": "contestee"},
                  token=jetons["client"], methode="PATCH")
     assert r.status_code == 409
+
+
+# ── Application sans donnees ni modele (integration continue) ──
+@pytest.mark.parametrize("role", ["client", "analyst"])
+def test_stats_repond_sans_echantillon(api, jetons, monkeypatch, role):
+    """Echantillon absent : `/stats` levait KeyError 'nameOrig', donc 500."""
+    import pandas as pd
+    import src.api.main as m
+
+    monkeypatch.setattr(m, "_sample_cache", pd.DataFrame())
+    monkeypatch.setattr(m, "_sample_stats", {"total": 0, "fraud": 0})
+    r = api.get("/stats", token=jetons[role])
+    assert r.status_code == 200 and r.json()["total_transactions"] == 0
+
+
+def test_client_refuse_sur_le_modele_meme_absent(api, jetons, monkeypatch):
+    """Le role est juge avant la disponibilite : 403, et non 503."""
+    from src.api.main import app
+
+    monkeypatch.setattr(app.state, "service", None)
+    assert api.get("/model/info", token=jetons["client"]).status_code == 403
+    assert api.get("/model/info", token=jetons["analyst"]).status_code == 503

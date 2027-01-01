@@ -924,19 +924,25 @@ async def predict(
     return PredictResponse(count=len(items), scored_transactions=items)
 
 
-def _deny_client(user: UserInfo) -> None:
+async def _hors_client(user: UserInfo = Depends(get_current_user)) -> UserInfo:
     """Ferme au seul client une description du dispositif.
 
     /model/info decrit le modele — variables, seuil, version — et non des
     transactions. L'administrateur y a donc acces au titre du controle des
     artefacts, alors qu'il n'a plus acces aux lignes nominatives : la frontiere
     passe entre le dispositif et les donnees, pas entre les roles.
+
+    C'est une dependance, et non un appel dans le corps : FastAPI resout les
+    dependances dans l'ordre de la signature, donc le role est juge avant que
+    `obtenir_service` ne reponde 503. Sans modele charge, un client recevait
+    503 et apprenait ainsi l'etat du dispositif.
     """
     if user.role == "client":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Role 'client' not authorized for this resource.",
         )
+    return user
 
 
 def _exiger_donnees_nominatives(user: UserInfo, request: Request) -> str:
@@ -1212,10 +1218,9 @@ async def notifications_marquer(
 @app.get("/api/model/info", response_model=ModelInfo)
 @app.get("/model/info", response_model=ModelInfo, include_in_schema=False, deprecated=True)
 async def model_info(
-    user: UserInfo = Depends(get_current_user),
+    user: UserInfo = Depends(_hors_client),
     service: FraudDetectionService = Depends(obtenir_service),
 ):
-    _deny_client(user)
     info = service.get_model_info()
     return ModelInfo(**{k: info.get(k) for k in ModelInfo.model_fields})
 

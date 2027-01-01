@@ -119,7 +119,14 @@ def test_streamlit_force_toujours_blank_sur_les_liens_du_markdown():
     if not sources:
         pytest.skip("bundle statique de Streamlit absent de cette installation")
 
-    forcage = re.compile(r'target:\w+\|\|"_blank"')
+    # Trois ecritures du meme defaut, relevees dans les bundles installes :
+    # `target:x||"_blank"` (1.50), target:x||`_blank` (1.57) et
+    # target:vide(x)?`_blank`:x (1.69). La derniere est ancree sur `title:`,
+    # propre au composant des liens du markdown.
+    forcage = re.compile(
+        r'target:\w+\|\|["`]_blank["`]'
+        r'|title:\w+,target:\w+\((\w+)\)\?["`]_blank["`]:\1\b'
+    )
     assert any(
         forcage.search(f.read_text(encoding="utf-8", errors="ignore"))
         for f in sources
