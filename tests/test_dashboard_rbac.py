@@ -4,6 +4,8 @@ Le controle doit avoir lieu AVANT tout rendu : masquer un lien de navigation ne
 protege rien, puisque l'URL reste accessible.
 """
 
+import unicodedata
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -63,7 +65,14 @@ def test_client_voit_son_espace(session_streamlit):
 
     at = _lancer(session_streamlit, "dashboard/app.py", "client", "client",
                  _USERS["client"]["account"])
-    assert "Vos dernieres operations" in [str(s.value) for s in at.subheader]
+    # Les deux sections de l'espace client. Le libelle est compare sans ses
+    # accents : ce test porte sur ce que le client voit, pas sur la typographie
+    # du titre, et il tombait au premier remaniement de la formulation.
+    titres = " ".join(unicodedata.normalize("NFKD", str(s.value))
+                      .encode("ascii", "ignore").decode()
+                      for s in at.subheader).lower()
+    assert "dernieres operations" in titres
+    assert "operations signalees" in titres
 
 
 @pytest.mark.usefixtures("api_requise")

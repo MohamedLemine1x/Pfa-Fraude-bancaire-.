@@ -5764,3 +5764,213 @@ entre plusieurs magasins est un piège silencieux : le numéro qui paraît libre
 depuis l'un d'eux est déjà pris, et la migration est alors sautée sans erreur.
 La seule parade est de documenter la numérotation là où le prochain
 contributeur la lira — c'est-à-dire dans le code qui la déclare.
+
+## 46. L'interface client, et trois silences du système de notification
+
+### 46.1 Ce qui a été demandé
+
+Deux demandes successives : améliorer l'écran client *Mes alertes*, puis
+vérifier comment un client notifie un analyste. La seconde a révélé des manques
+que la première n'avait pas touchés.
+
+### 46.2 L'interface client
+
+Je n'ai pas pu me connecter en tant que client : le mot de passe de ce compte
+avait été changé depuis l'interface, lors de l'essai de réinitialisation de la
+section 45 — preuve au passage que cette procédure fonctionne de bout en bout.
+Les composants ont donc été rendus hors ligne, avec le vrai balisage produit par
+`client_space.py`, puis photographiés dans un navigateur. La mesure, encore,
+plutôt que la lecture.
+
+Elle a montré six défauts, dont le premier sautait aux yeux une fois la page
+affichée en grand.
+
+**Aucun accent.** « Operations signalees », « Fraude confirmee », « equipes
+verifient ». Le constat de la section 45.9 vaut ici avec plus de force encore :
+cet écran est lu par le titulaire du compte, et du français sans accents y passe
+pour un défaut d'encodage. Tout le texte client est désormais accentué, sur les
+trois pages et l'accueil ; les commentaires du code restent en ASCII.
+
+**Une contradiction.** La carte d'une alerte en attente affichait « Aucune
+action n'est requise de votre part », alors que deux boutons, juste en dessous,
+demandent au client s'il reconnaît l'opération. Le message contredisait
+l'interface, et c'est le message qui avait tort : la réponse du client oriente
+l'analyse. Il invite maintenant à répondre.
+
+**Le jargon de PaySim.** Le client lisait « Transfer », « Cash Out »,
+« Payment » — les types bruts du jeu de données. Il lit **Virement**,
+**Retrait**, **Paiement**, **Dépôt**, **Prélèvement**.
+
+**Les montants et les dates.** `18 450,00 EUR` devient `18 450,00 €`, avec une
+espace insécable avant le symbole — sans elle, le « € » peut partir seul à la
+ligne sur une carte étroite. Les dates d'alerte s'affichaient en ISO,
+`2026-12-21`, par simple troncature de chaîne : c'est le format d'une base de
+données, et il jurait avec le détail de l'opération juste en dessous, déjà en
+`%d/%m/%Y`.
+
+**Les accords.** « 1 operation(s) ont ete reconnues frauduleuses ». La
+parenthèse évite d'accorder le nom, mais elle se voit, et le verbe restait au
+pluriel quel que soit le nombre.
+
+**Le contraste.** Le gris `#9a938b` habillait dates, références et notes de
+cartes, à 10,5 et 11,5 px. Mesuré : **3,0:1** sur blanc et **2,7:1** sur le
+crème du fond, là où 4,5:1 est exigé pour du petit texte. Remplacé, dans le bloc
+client, par `#6b6560` — 5,7:1 et 5,1:1.
+
+Un test est tombé à cette occasion : `test_client_voit_son_espace` comparait le
+libellé exact « Vos dernieres operations ». Il a été rendu insensible aux
+accents plutôt que mis à jour mot pour mot — il porte sur ce que le client voit,
+pas sur la typographie d'un titre, et il serait retombé au prochain remaniement.
+
+### 46.3 Comment un client notifie un analyste
+
+La chaîne, vérifiée contre l'API en fonctionnement :
+
+```
+Client « Je ne reconnais pas cette opération »     (Mes alertes)
+  └─ modifier_alerte()              jeton du client
+      └─ PATCH /api/alerts/{id}     {"client_response": "contestee"}
+          ├─ l'API vérifie que l'appelant EST le client
+          ├─ refuse si le dossier est clos (409)
+          ├─ écrit, journalise à l'audit, pose l'accusé de lecture
+          │  de l'auteur sur la nouvelle clé
+          └─ invalide le cache du dashboard
+  └─ sélection des notifiables → cloche de l'équipe
+```
+
+Quatre propriétés ont été éprouvées en conditions réelles, et non lues :
+
+| Contrôle | Résultat |
+|---|---|
+| Un analyste pose `client_response` | **403** — « ne peut être modifiée que par le client » |
+| PATCH mixte réponse + statut | **403 en bloc**, statut inchangé : pas d'écriture partielle |
+| Contestation close | **sort** de la cloche de l'équipe |
+| Accusés de lecture entre deux comptes | **isolés** : posés pour `analyst`, absents chez `responsable` |
+
+Le compte est pris dans le jeton, jamais dans la requête. Et l'auteur d'une
+modification est marqué lu d'office sur la clé nouvellement forgée : enregistrer
+un commentaire ne fait pas réapparaître l'alerte comme non lue à celui-là même
+qui vient de la traiter.
+
+### 46.4 Trois silences
+
+**« Je reconnais cette opération » ne notifiait personne.** Seules les
+contestations remontaient. Or un client qui confirme être l'auteur du paiement
+produit une information forte : le dossier est le plus souvent un faux positif,
+prêt à être clos. Aucun signal n'était émis, et le dossier restait ouvert
+jusqu'à ce qu'un analyste tombe dessus.
+
+La sélection retient donc maintenant **tout dossier ouvert sur lequel le client
+s'est prononcé**, les contestations en tête — l'une ouvre une enquête, l'autre
+invite à clore. `sort_values` étant stable, trier d'abord sur le score puis sur
+la priorité laisse le score ordonner à l'intérieur de chaque groupe.
+
+**Aucun filtre « Reconnues ».** La page Alertes offrait une bascule
+« Contestées par le client », sans pendant. Ces dossiers n'étaient repérables
+qu'à l'œil, dans la colonne « Client ». La bascule devient un contrôle à trois
+positions — Toutes, Contestées, Reconnues — qui conserve la règle d'origine :
+ce filtre prime sur les autres, grisés tant qu'il est actif.
+
+**La clôture ne parvenait pas au client.** C'est le plus sérieux des trois.
+Mesuré avant correction :
+
+```
+dossier EN_COURS   cloche client : 1   cloche analyste : 1
+dossier CONFIRME   cloche client : 0   cloche analyste : 0
+```
+
+Le client contestait, puis sa notification **disparaissait en silence** au
+moment précis où il attendait une réponse. Le verdict figurait bien sur la page
+*Mes alertes*, mais rien ne l'y ramenait.
+
+Les dossiers clos restent désormais dans sa cloche jusqu'à lecture, et la
+cloche en porte le verdict : « FRAUDE CONFIRMÉE » ou « ALERTE LEVÉE ».
+
+Aucune liste ne s'allonge pour autant, et le mécanisme était déjà là : la clé de
+notification porte `updated_at`, de sorte que la clôture en forge une nouvelle,
+non lue ; une fois lue, le dossier clos sort de la liste. Un dossier rouvert
+puis reclos forge une clé de plus, et le client est prévenu du nouveau verdict —
+c'est testé.
+
+Deux broutilles ont suivi le même chemin : la cloche annonçait « 1
+contestation(s) non lue(s) », et `Notification.couleur` retombait sur le
+`#9a938b` écarté plus haut pour insuffisance de contraste.
+
+### 46.5 Vérification
+
+Les tests du système de notification encodaient l'ancienne règle : quatre sont
+tombés, ce qui était le signe attendu d'un changement de comportement voulu. Ils
+ont été repris, et quinze ont été ajoutés — le verdict qui parvient au client,
+le dossier clos qui sort une fois lu, la clôture rejouée qui redevient non lue,
+l'ordre contestations-puis-reconnaissances, et le refus d'une valeur de réponse
+inconnue.
+
+Un de ces tests nouveaux a échoué au premier jet. L'attente était fausse, pas le
+code : j'y espérais `["A1", "A2"]` alors que A2 est contestée et passe donc
+devant A1, simplement reconnue. C'est exactement la règle que le test voulait
+établir.
+
+Suite complète : **520 réussis, 0 échec**.
+
+**Ce que cette section retient.** Un système de notification se juge autant sur
+ce qu'il tait que sur ce qu'il annonce. Les trois défauts trouvés ici ne sont
+pas des pannes — aucun code n'était faux, aucun test ne tombait — mais trois
+informations qui n'arrivaient à personne, dont une que le destinataire attendait
+explicitement. Et la vérification n'a porté ses fruits qu'en interrogeant l'API
+qui tourne : les garde-fous, eux, étaient déjà bons, et seule la mesure permet
+de le dire.
+
+---
+
+## 47. L'intégration continue était rouge, et elle avait raison une fois sur deux
+
+### 47.1 Le constat
+
+Le workflow *Tests* échouait sur la branche principale : 13 échecs, 436
+réussites, 56 tests ignorés. La suite passait pourtant sur le poste de
+développement. La différence tient aux données : ni PaySim, ni la base
+d'alertes, ni le modèle ne sont versionnés.
+
+Les 13 échecs ont été reproduits à l'identique dans un clone propre, avec les
+versions de la CI (Python 3.12, Streamlit 1.69), avant toute correction.
+
+### 47.2 Quatre causes
+
+| Cause | Nature | Correction |
+|---|---|---|
+| Aucune alerte ni transaction en CI | Environnement | Le workflow lance `src/seed_demo.py` avant les tests |
+| `/stats` répondait 500 à un client (`KeyError: 'nameOrig'`) | Défaut réel | `filtrer_transactions` et `filtrer_alertes` rendent telle quelle une table vide |
+| `/model/info` répondait 503 à un client au lieu de 403 | Défaut réel | Le contrôle du rôle devient une dépendance, résolue avant celle du modèle |
+| Le test sentinelle de la section 44 ne trouvait plus `_blank` | Test trop étroit | Le motif reconnaît les trois écritures relevées |
+
+Les deux défauts réels n'apparaissaient que sur une installation sans données,
+donc jamais sur le poste de développement. Le second laissait un client déduire
+de la réponse si un modèle était chargé.
+
+### 47.3 Streamlit impose toujours `_blank`
+
+La sentinelle annonçait que `target="_self"` était peut-être devenu superflu.
+C'était faux : seule l'écriture du code compilé avait changé.
+
+| Version | Code compilé |
+|---|---|
+| 1.50 | `target:N\|\|"_blank"` |
+| 1.57 | ``target:i\|\|`_blank` `` |
+| 1.69 | ``target:xr(i)?`_blank`:i`` |
+
+La mesure a été faite au navigateur, sous Streamlit 1.69 : un clic sur l'ancre
+portant `_self` laisse un seul onglet, un clic sur l'ancre sans cible en ouvre
+un second. Le correctif de la section 44 reste donc nécessaire.
+
+### 47.4 Vérification
+
+Trois cas de test ont été ajoutés : `/stats` sans échantillon, pour le client et
+pour l'analyste, et le refus 403 sur `/model/info` en l'absence de modèle.
+
+Sur GitHub : **460 réussis, 0 échec, 48 ignorés**. Une partie des tests ignorés
+exige le modèle entraîné ou un serveur réellement lancé : la CI ne les éprouve
+toujours pas, et le résumé du workflow en donne la liste.
+
+**Ce que cette section retient.** Une suite verte sur un poste qui possède déjà
+les données ne dit rien d'une installation neuve. C'est l'environnement le plus
+pauvre, ici la CI, qui a révélé les deux défauts.

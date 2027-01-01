@@ -20,7 +20,7 @@ with st.sidebar:
 mine, alerts = cs.own_data(user["account"])
 cs.header(
     "Mes alertes",
-    f"Operations signalees sur le compte {user['account']}",
+    f"Opérations signalées sur le compte {user['account']}",
 )
 cs.status_banner(alerts)
 cs.alerts_summary(alerts)

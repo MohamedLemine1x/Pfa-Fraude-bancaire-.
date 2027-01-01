@@ -59,15 +59,82 @@ def test_cle_tolere_date_absente():
 # ── Perimetre de chaque role ────────────────────────────────
 
 
-def test_analyste_ne_voit_que_les_contestations_ouvertes():
-    """A3 est contestee et ouverte ; A4 est contestee mais close, A1/A2 non contestees."""
+def test_l_equipe_ne_voit_que_les_dossiers_ouverts_ou_le_client_a_repondu():
+    """A3 est contestee et ouverte ; A4 est contestee mais close, A1/A2 muettes."""
     f = N.flux(_alertes(), ANALYSTE, lues=set())
     assert [n.alert_id for n in f.items] == ["A3"]
 
 
+def test_l_equipe_est_aussi_prevenue_d_une_reconnaissance():
+    """« Je reconnais cette operation » ne declenchait rien : le dossier
+    restait ouvert alors que le titulaire venait de dire qu'il en est
+    l'auteur -- le plus souvent un faux positif a clore."""
+    al = _alertes(client_response=["", None, "contestee", "reconnue"],
+                  status=["EN_ATTENTE", "EN_COURS", "EN_ATTENTE", "EN_COURS"])
+    f = N.flux(al, ANALYSTE, lues=set())
+    assert [n.alert_id for n in f.items] == ["A3", "A4"]
+
+
+def test_les_contestations_passent_devant_les_reconnaissances():
+    """La contestation ouvre une enquete, la reconnaissance invite a clore.
+    A4 porte pourtant le meilleur score des deux reconnaissances."""
+    al = _alertes(client_response=["reconnue", "reconnue", "contestee", "reconnue"],
+                  status=["EN_ATTENTE"] * 4,
+                  ml_score=[0.99, 0.10, 0.20, 0.85])
+    f = N.flux(al, ANALYSTE, lues=set())
+    assert [n.alert_id for n in f.items] == ["A3", "A1", "A4", "A2"], \
+        "contestation d'abord, puis les reconnaissances par score decroissant"
+
+
 def test_client_voit_ses_dossiers_ouverts_recent_d_abord():
+    """A4 est close : elle figure en fin de liste tant que le verdict n'est
+    pas lu (voir les tests de cloture ci-dessous)."""
     f = N.flux(_alertes(), CLIENT, lues=set())
-    assert [n.alert_id for n in f.items] == ["A3", "A1", "A2"]
+    assert [n.alert_id for n in f.items][:3] == ["A3", "A1", "A2"]
+
+
+# ── Le verdict parvient au client ───────────────────────────
+
+
+def test_le_client_est_prevenu_quand_son_dossier_est_tranche():
+    """La notification disparaissait en silence a la cloture, au moment meme
+    ou le client attendait une reponse."""
+    f = N.flux(_alertes(), CLIENT, lues=set())
+    close = [n for n in f.items if n.alert_id == "A4"]
+
+    assert close, "le dossier tranche doit rester dans la cloche"
+    assert close[0].close and not close[0].lue
+
+
+def test_le_dossier_tranche_sort_de_la_cloche_une_fois_lu():
+    """Sans quoi la liste du client s'allongerait indefiniment."""
+    f = N.flux(_alertes(), CLIENT, lues=set())
+    cle_close = next(n.cle for n in f.items if n.alert_id == "A4")
+
+    apres = N.flux(_alertes(), CLIENT, lues={cle_close})
+    assert "A4" not in [n.alert_id for n in apres.items]
+
+
+def test_une_nouvelle_cloture_redevient_non_lue():
+    """La cle porte `updated_at` : rouvrir puis reclore un dossier forge une
+    cle neuve, et le client est prevenu du nouveau verdict."""
+    f = N.flux(_alertes(), CLIENT, lues=set())
+    ancienne = next(n.cle for n in f.items if n.alert_id == "A4")
+
+    rejuge = _alertes(updated_at=["2026-12-17T10:00", "2026-12-16T10:00",
+                                  "2026-12-17T11:00", "2026-12-18T09:00"])
+    apres = N.flux(rejuge, CLIENT, lues={ancienne})
+    assert "A4" in [n.alert_id for n in apres.items]
+
+
+def test_le_dossier_ouvert_reste_notifie_meme_lu():
+    """Un dossier en cours continue de figurer au suivi du client : seul le
+    compteur de non-lues retombe."""
+    f = N.flux(_alertes(), CLIENT, lues=set())
+    cle_ouverte = next(n.cle for n in f.items if n.alert_id == "A3")
+
+    apres = N.flux(_alertes(), CLIENT, lues={cle_ouverte})
+    assert "A3" in [n.alert_id for n in apres.items]
 
 
 def test_flux_vide_sans_alerte():
@@ -77,7 +144,7 @@ def test_flux_vide_sans_alerte():
 
 def test_titres_adaptes_au_role():
     assert N.flux(_alertes(), CLIENT, lues=set()).titre == "Mes alertes"
-    assert N.flux(_alertes(), ANALYSTE, lues=set()).titre == "Contestations clients"
+    assert N.flux(_alertes(), ANALYSTE, lues=set()).titre == "Réponses clients"
 
 
 def test_page_cible_adaptee_au_role():
@@ -91,9 +158,20 @@ def test_page_cible_adaptee_au_role():
 
 def test_compteur_ne_compte_que_les_non_lues():
     f = N.flux(_alertes(), CLIENT, lues=set())
-    assert f.non_lues == 3
+    total = f.non_lues
+    assert total == len(f.items)
     lue = f.items[0].cle
-    assert N.flux(_alertes(), CLIENT, lues={lue}).non_lues == 2
+    assert N.flux(_alertes(), CLIENT, lues={lue}).non_lues == total - 1
+
+
+def test_le_compteur_accorde_son_libelle():
+    """« 1 réponse non lue », et non « 1 reponse(s) non lue(s) »."""
+    une = N.Flux(items=[], titre="", sous_titre="", page_cible="", est_client=False)
+    assert une.titre_compteur == "0 réponse non lue"
+
+    al = _alertes(client_response=["", None, "contestee", "reconnue"],
+                  status=["EN_ATTENTE", "EN_COURS", "EN_ATTENTE", "EN_COURS"])
+    assert N.flux(al, ANALYSTE, lues=set()).titre_compteur == "2 réponses non lues"
 
 
 def test_cles_non_lues_sert_au_tout_marquer_comme_lu():
@@ -115,10 +193,16 @@ def test_une_alerte_modifiee_redevient_non_lue():
 
 
 def test_groupement_par_anciennete():
+    """A4, close le 1er novembre, tombe dans « Plus ancien » : son verdict
+    reste notifie tant qu'il n'est pas lu, mais il ne se fait pas passer pour
+    une nouveaute."""
     f = N.flux(_alertes(), CLIENT, lues=set())
     groupes = N.grouper(f.items, maintenant=datetime(2026, 12, 17, 12, 0))
-    assert [titre for titre, _ in groupes] == ["Aujourd'hui", "Cette semaine"]
+
+    assert [titre for titre, _ in groupes] == ["Aujourd'hui", "Cette semaine",
+                                               "Plus ancien"]
     assert [n.alert_id for n in groupes[0][1]] == ["A3", "A1"]
+    assert [n.alert_id for n in groupes[2][1]] == ["A4"]
 
 
 def test_groupement_omet_les_tranches_vides():

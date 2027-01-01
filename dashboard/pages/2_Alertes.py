@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 from utils.data_provider import get_alerts, modifier_alerte, champs_modifies, RISK_COLOR, texte
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 from utils.auth import require_auth
-from utils.contestation import est_contestee
+from utils.contestation import est_contestee, est_reconnue
 
 st.set_page_config(page_title="Alertes — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
@@ -214,26 +214,43 @@ with cc:
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
 conteste = est_contestee(al)
-nb_contestees = int(conteste.sum())
+reconnu = est_reconnue(al)
+nb_contestees, nb_reconnues = int(conteste.sum()), int(reconnu.sum())
 
-# La bascule « contestees » prime sur les autres filtres : elle doit permettre a
-# n'importe quel analyste de retrouver tous ces dossiers, assignes ou non, quels
-# que soient leur risque, leur statut ou leur type. Les autres filtres sont donc
-# grises tant qu'elle est active, pour que la regle reste visible.
-fl1, fl2, fl3, fl4 = st.columns([1, 1, 1, 0.9])
-seulement_contestees = fl4.toggle(
-    f"Contestées par le client ({nb_contestees})", key="filtre_contestees",
-    help="Isole les alertes dont le client a déclaré ne pas reconnaître l'opération, "
-         "quelle que soit leur assignation.")
+# Le filtre « reponse du client » prime sur les autres : il doit permettre a
+# n'importe quel analyste de retrouver ces dossiers, assignes ou non, quels que
+# soient leur risque, leur statut ou leur type. Les autres filtres sont donc
+# grises tant qu'il est actif, pour que la regle reste visible.
+#
+# C'etait une simple bascule « Contestees ». Rien ne permettait de retrouver les
+# operations que le client a **reconnues** -- le plus souvent des faux positifs
+# prets a etre clos : il fallait les reperer a l'oeil dans la colonne « Client ».
+_REPONSES_FILTRE = {
+    "toutes": "Toutes",
+    "contestee": f"Contestées ({nb_contestees})",
+    "reconnue": f"Reconnues ({nb_reconnues})",
+}
+fl1, fl2, fl3, fl4 = st.columns([1, 1, 1, 1.1])
+with fl4:
+    st.markdown('<div class="filtre-reponse-label">Réponse du client</div>',
+                unsafe_allow_html=True)
+    reponse_f = st.segmented_control(
+        "Réponse du client", list(_REPONSES_FILTRE), default="toutes",
+        format_func=_REPONSES_FILTRE.get, key="filtre_reponse_client",
+        label_visibility="collapsed",
+        help="Isole les dossiers sur lesquels le titulaire du compte s'est "
+             "prononcé, quelle que soit leur assignation.") or "toutes"
+
+filtre_reponse = reponse_f != "toutes"
 risk_f   = fl1.multiselect("Risque",  ["ELEVE","MODERE","FAIBLE"], default=["ELEVE","MODERE"],
-                           format_func=RISK_FR.get, disabled=seulement_contestees)
+                           format_func=RISK_FR.get, disabled=filtre_reponse)
 status_f = fl2.multiselect("Statut",  list(STATUS_FR), default=list(STATUS_FR), format_func=STATUS_FR.get,
-                           disabled=seulement_contestees)
+                           disabled=filtre_reponse)
 type_f   = fl3.multiselect("Type tx", list(al["type"].unique()),    default=list(al["type"].unique()),
-                           disabled=seulement_contestees)
+                           disabled=filtre_reponse)
 
-if seulement_contestees:
-    mask = conteste
+if filtre_reponse:
+    mask = conteste if reponse_f == "contestee" else reconnu
 else:
     mask = al["risk_level"].isin(risk_f) & al["status"].isin(status_f) & al["type"].isin(type_f)
 view = al[mask].sort_values("ml_score", ascending=False).reset_index(drop=True)
@@ -241,8 +258,10 @@ view = al[mask].sort_values("ml_score", ascending=False).reset_index(drop=True)
 st.markdown(f'<div class="sec-header">{len(view)} alertes filtrées — cliquer pour traiter</div>',
             unsafe_allow_html=True)
 if view.empty:
-    if seulement_contestees:
-        st.info("Aucune alerte n'a été contestée par un client.")
+    if filtre_reponse:
+        st.info("Aucune alerte n'a été contestée par un client."
+                if reponse_f == "contestee"
+                else "Aucune alerte n'a été reconnue par un client.")
     else:
         st.info("Aucune alerte ne correspond à ces filtres. Élargissez le risque, le statut ou le type d'opération.")
 

@@ -30,7 +30,8 @@ if str(_BASE) not in sys.path:
 
 from src.notifications import cle_notification
 
-from utils.contestation import OUVERTS, contestees_ouvertes
+from utils.contestation import (CLOS, CONTESTEE, OUVERTS, est_contestee,
+                                reponses_ouvertes)
 
 # Nombre de notifications detaillees dans la cloche avant "voir plus".
 PAR_PAGE = 5
@@ -53,10 +54,22 @@ class Notification:
     compte: str
     date: str
     lue: bool
+    statut: str = ""
+    reponse: str = ""
 
     @property
     def couleur(self) -> str:
-        return RISK_COLOR.get(self.risque, "#9a938b")
+        # Repli sur le gris secondaire du theme, et non sur #9a938b : ce
+        # dernier ne tient que 3,0:1 sur blanc, sous le seuil de lisibilite.
+        return RISK_COLOR.get(self.risque, "#6b6560")
+
+    @property
+    def close(self) -> bool:
+        return self.statut in CLOS
+
+    @property
+    def contestee(self) -> bool:
+        return self.reponse == CONTESTEE
 
 
 @dataclass(frozen=True)
@@ -75,16 +88,18 @@ class Flux:
 
     @property
     def titre_compteur(self) -> str:
+        """« 2 réponses non lues ». L'accord etait fait par « (s) », qui se
+        voit, et qui laissait le participe au pluriel au singulier pres."""
         n = self.non_lues
-        if self.est_client:
-            return f"{n} alerte(s) non lue(s)"
-        return f"{n} contestation(s) non lue(s)"
+        nom = "alerte" if self.est_client else "réponse"
+        marque = "" if n <= 1 else "s"
+        return f"{n} {nom}{marque} non lue{marque}"
 
     @property
     def message_vide(self) -> str:
         if self.est_client:
             return "Aucune alerte en cours."
-        return "Aucune contestation client recente."
+        return "Aucun client ne s'est prononcé récemment."
 
     def cles_non_lues(self) -> dict[str, str]:
         """notif_key -> alert_id, pour un « tout marquer comme lu »."""
@@ -102,20 +117,47 @@ def _colonne_de_tri(df: pd.DataFrame) -> str:
     return "timestamp"
 
 
-def selectionner(al: pd.DataFrame, role: str) -> pd.DataFrame:
+def _cles(df: pd.DataFrame) -> pd.Series:
+    """Cle de notification de chaque ligne."""
+    return pd.Series(
+        [cle_notification(r.alert_id, getattr(r, "updated_at", ""))
+         for r in df.itertuples()],
+        index=df.index, dtype=object)
+
+
+def selectionner(al: pd.DataFrame, role: str,
+                 lues: set[str] | frozenset = frozenset()) -> pd.DataFrame:
     """Alertes notifiables pour ce role, la plus recente d'abord.
 
-    - client : ses propres dossiers encore ouverts, c'est son suivi ;
-    - equipe interne : uniquement les dossiers contestes par un client, car
-      une contestation est une information de terrain qui prime sur le score
-      du modele (cf. `contestation.py`).
+    - **client** : ses dossiers ouverts, et ceux qui viennent d'etre tranches
+      tant qu'il n'en a pas pris connaissance ;
+    - **equipe interne** : les dossiers ouverts sur lesquels le client s'est
+      prononce, contestations en tete (cf. `contestation.py`).
+
+    Le verdict ne parvenait pas au client. Un dossier clos quittant la liste
+    des dossiers ouverts, sa notification **disparaissait en silence** au
+    moment meme ou le client attendait une reponse -- apres avoir conteste,
+    par exemple. Les dossiers clos restent donc dans la cloche jusqu'a lecture.
+
+    Aucune liste ne s'allonge indefiniment pour autant : la cle de
+    notification porte `updated_at`, donc la cloture en forge une nouvelle,
+    non lue ; une fois lue, le dossier clos sort de la liste.
     """
     if al is None or al.empty:
         return pd.DataFrame()
+
     if role == "client":
-        retenues = al[al["status"].isin(OUVERTS)]
+        ouvertes = al[al["status"].isin(OUVERTS)]
+        closes = al[al["status"].isin(CLOS)]
+        if not closes.empty:
+            closes = closes[~_cles(closes).isin(set(lues))]
+        retenues = pd.concat([ouvertes, closes]) if not closes.empty else ouvertes
     else:
-        retenues = contestees_ouvertes(al)
+        retenues = reponses_ouvertes(al)
+        # L'ordre de `reponses_ouvertes` est deja le bon -- contestations
+        # d'abord -- et un tri par date l'effacerait.
+        return retenues
+
     if retenues.empty:
         return retenues
     return retenues.sort_values(_colonne_de_tri(retenues), ascending=False)
@@ -140,7 +182,7 @@ def flux(al: pd.DataFrame, user: dict, lues: set[str] | None = None) -> Flux:
 
         lues = get_notifications_lues()
 
-    retenues = selectionner(al, user.get("role", ""))
+    retenues = selectionner(al, user.get("role", ""), lues)
     items: list[Notification] = []
     for r in retenues.itertuples():
         maj = getattr(r, "updated_at", "") or getattr(r, "timestamp", "")
@@ -155,12 +197,15 @@ def flux(al: pd.DataFrame, user: dict, lues: set[str] | None = None) -> Flux:
             compte=str(getattr(r, "nameOrig", "") or ""),
             date=_date_affichee(maj),
             lue=cle in lues,
+            statut=str(getattr(r, "status", "") or ""),
+            reponse=str(getattr(r, "client_response", "") or "").strip(),
         ))
 
     return Flux(
         items=items,
-        titre="Mes alertes" if est_client else "Contestations clients",
-        sous_titre="Suivi de vos operations" if est_client else "Declenchees recemment",
+        titre="Mes alertes" if est_client else "Réponses clients",
+        sous_titre=("Suivi de vos opérations" if est_client
+                    else "Réponses de vos clients"),
         page_cible="pages/8_Mes_Alertes.py" if est_client else "pages/2_Alertes.py",
         est_client=est_client,
     )

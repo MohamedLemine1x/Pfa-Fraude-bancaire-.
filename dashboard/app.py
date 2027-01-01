@@ -34,22 +34,23 @@ if user["role"] == "client":
     mine, alerts = cs.own_data(user["account"])
     cs.header(
         "Mon compte",
-        f"Compte {user['account']} · suivi de vos operations et des alertes vous concernant",
+        f"Compte {user['account']} · suivi de vos opérations et des alertes "
+        "vous concernant",
     )
     cs.status_banner(alerts)
     cs.summary(mine, alerts, user["account"])
 
-    st.subheader("Vos dernieres operations")
+    st.subheader("Vos dernières opérations")
     signalees = frozenset(alerts["tx_id"])
     cs.operations_list(mine, user["account"], limite=6, tx_signalees=signalees)
 
     # Apercu en lecture seule : les boutons de reponse vivent sur "Mes alertes",
     # pour ne pas dupliquer l'action et ses messages sur deux pages.
-    st.subheader("Operations signalees")
+    st.subheader("Opérations signalées")
     cs.alerts_cards(alerts, account=user["account"], operations=mine,
                     lecture_seule=True)
     if not alerts.empty:
-        st.page_link("pages/8_Mes_Alertes.py", label="Repondre a mes alertes",
+        st.page_link("pages/8_Mes_Alertes.py", label="Répondre à mes alertes",
                      icon=":material/arrow_forward:")
     st.stop()
 

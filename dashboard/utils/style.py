@@ -168,6 +168,11 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 .sb-ov-bar div { height:100%; border-radius:3px; }
 
 /* ── Espace client ─────────────────────────────────────── */
+/* Le gris secondaire est #6b6560 et non #9a938b : ce dernier plafonne a
+   3,0:1 sur blanc et 2,7:1 sur le creme du fond, sous le seuil de 4,5:1
+   exige pour du petit texte -- or c'est precisement le petit texte qu'il
+   habillait ici (dates, references, notes de carte, a 10,5 et 11,5 px).
+   #6b6560 tient 5,7:1 et 5,1:1. */
 .cl-banner { display:flex; gap:13px; align-items:flex-start; border:1px solid;
              border-radius:12px; padding:14px 16px; margin-bottom:22px; }
 .cl-banner-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; margin-top:5px; }
@@ -180,7 +185,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 .cl-card-label { font-size:11.5px; font-weight:600; color:#6b6560; }
 .cl-card-value { font-size:19px; font-weight:800; margin-top:5px;
                  font-variant-numeric:tabular-nums; letter-spacing:-0.3px; }
-.cl-card-note { font-size:10.5px; color:#9a938b; margin-top:4px; }
+.cl-card-note { font-size:10.5px; color:#6b6560; margin-top:4px; }
 
 .cl-list { background:#fff; border:1px solid #e5dfd4; border-radius:14px;
            padding:4px 18px; box-shadow:0 1px 4px rgba(0,0,0,0.02); }
@@ -199,7 +204,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 /* En-tete de mois : repere de lecture dans un releve long. */
 .cl-mois { display:flex; justify-content:space-between; align-items:baseline;
            padding:14px 0 7px; margin-top:4px; border-bottom:1px solid #e5dfd4;
-           font-size:10.5px; font-weight:800; color:#9a938b;
+           font-size:10.5px; font-weight:800; color:#6b6560;
            text-transform:uppercase; letter-spacing:1px; }
 .cl-mois:first-child { padding-top:6px; }
 .cl-mois-total { font-size:11.5px; font-weight:700; color:#6b6560;
@@ -209,7 +214,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
            text-transform:uppercase; color:#c53030;
            background:rgba(197,48,48,0.10); border-radius:999px; padding:2px 7px; }
 .cl-op-type { display:block; font-size:13.5px; font-weight:700; color:#1a1a1a; }
-.cl-op-meta { display:block; font-size:11.5px; color:#9a938b; margin-top:3px; }
+.cl-op-meta { display:block; font-size:11.5px; color:#6b6560; margin-top:3px; }
 .cl-op-amount { font-size:15px; font-weight:800; font-variant-numeric:tabular-nums;
                 white-space:nowrap; }
 
@@ -218,10 +223,10 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 .cl-alert-head { display:flex; justify-content:space-between; align-items:center; }
 .cl-alert-state { font-size:10.5px; font-weight:800; letter-spacing:0.4px;
                   padding:3px 9px; border-radius:999px; }
-.cl-alert-date { font-size:11px; color:#9a938b; font-variant-numeric:tabular-nums; }
+.cl-alert-date { font-size:11px; color:#6b6560; font-variant-numeric:tabular-nums; }
 .cl-alert-amount { font-size:21px; font-weight:800; margin-top:10px;
                    font-variant-numeric:tabular-nums; letter-spacing:-0.4px; }
-.cl-alert-meta { font-size:11.5px; color:#9a938b; margin-top:3px; }
+.cl-alert-meta { font-size:11.5px; color:#6b6560; margin-top:3px; }
 .cl-alert-text { font-size:12.5px; color:#6b6560; margin-top:10px; }
 /* Rappel de l'operation concernee, pour que le client la reconnaisse. */
 .cl-alert-op { display:flex; align-items:center; gap:11px; margin-top:12px;
@@ -253,6 +258,12 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 [class*="st-key-rep-"] button[kind="primary"] :is(p,span,div) { color:#fff !important; }
 
 @media (max-width: 992px) { .cl-cards { grid-template-columns:repeat(2,1fr); } }
+
+/* Intitule du filtre « reponse du client » : le controle segmente masque son
+   propre label, qui sinon se place au-dessus avec une graisse differente de
+   celle des multiselect voisins et desaligne la rangee de filtres. */
+.filtre-reponse-label { font-size:14px; color:#1a1a1a; margin:0 0 6px;
+                        line-height:1.6; }
 
 /* ── Plan de charge de l'analyste ──────────────────────── */
 .wl-title { font-size:16px; font-weight:800; margin:22px 0 12px; letter-spacing:-0.3px; }
@@ -898,9 +909,26 @@ def html(markup):
     st.markdown(flat, unsafe_allow_html=True)
 
 
+# Verdict rendu au client, quand son dossier est tranche. C'est l'information
+# qu'il attend : la cloche ne la portait pas, faute d'y faire figurer les
+# dossiers clos.
+_VERDICT_CLIENT = {"CONFIRME": "FRAUDE CONFIRMÉE", "FAUX_POSITIF": "ALERTE LEVÉE"}
+
+
+def _etat_notification(n, est_client: bool) -> str:
+    """L'etiquette en tete d'une entree de la cloche."""
+    if n.lue:
+        return "Lu"
+    if est_client:
+        return _VERDICT_CLIENT.get(n.statut, "EN COURS")
+    # Cote equipe, les deux reponses n'appellent pas le meme geste : la
+    # contestation ouvre une enquete, la reconnaissance invite a clore.
+    return "CONTESTÉE" if n.contestee else "RECONNUE"
+
+
 def _libelle_notification(n, est_client: bool) -> str:
     """Texte d'une entree de la cloche. Le modele est dans utils/notifications."""
-    etat = "Lu" if n.lue else ("EN COURS" if est_client else "CONTESTÉE")
+    etat = _etat_notification(n, est_client)
     tete = f"**{etat}** · `{n.tx_id}` · **{n.montant:,.0f} €**"
     if est_client:
         return f"{tete}  \n{n.date}"
@@ -963,7 +991,9 @@ def _rendre_cloche(al, user) -> None:
     nouvelles = notif.nouvelles_depuis(flux, st.session_state,
                                        f"notif_vues_{user['username']}")
     if nouvelles:
-        quoi = "alerte" if est_client else "contestation"
+        # « reponse » et non « contestation » : l'equipe est desormais prevenue
+        # aussi lorsqu'un client reconnait l'operation (section 46.4).
+        quoi = "alerte" if est_client else "réponse"
         pluriel = "s" if len(nouvelles) > 1 else ""
         st.toast(f"{len(nouvelles)} nouvelle{pluriel} {quoi}{pluriel}",
                  icon=":material/notifications_active:")

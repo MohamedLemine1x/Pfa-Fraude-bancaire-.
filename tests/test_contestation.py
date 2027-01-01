@@ -7,7 +7,9 @@ dans quel ordre, quel dossier de demonstration), executables en CI.
 import pandas as pd
 import pytest
 
-from utils.contestation import contestees_ouvertes, est_contestee
+from utils.contestation import (a_repondu, contestees_ouvertes,
+                                est_contestee, est_reconnue,
+                                reponses_ouvertes)
 
 
 def _alertes(**colonnes) -> pd.DataFrame:
@@ -158,3 +160,59 @@ def test_formulaire_n_envoie_que_les_champs_modifies():
     saisie = {"status": "EN_COURS", "analyst": "S.Ould ", "comment": "Appel du client"}
     assert champs_modifies(ligne, saisie) == {"comment": "Appel du client"}
     assert champs_modifies(ligne, {"status": "EN_COURS", "analyst": "S.Ould", "comment": ""}) == {}
+
+
+# ── Reconnaissance, pendant de la contestation ──────────────
+
+
+def test_est_reconnue_tolere_vides_et_espaces():
+    al = _alertes(client_response=["", None, " reconnue ", "contestee"])
+    assert est_reconnue(al).tolist() == [False, False, True, False]
+
+
+def test_est_reconnue_tolere_la_colonne_absente():
+    """Base anterieure a la migration, ou jeu de donnees fictif."""
+    al = _alertes().drop(columns="client_response")
+    assert est_reconnue(al).tolist() == [False] * 4
+
+
+def test_a_repondu_couvre_les_deux_reponses():
+    al = _alertes(client_response=["reconnue", "contestee", "", "n'importe quoi"])
+    assert a_repondu(al).tolist() == [True, True, False, False]
+
+
+def test_reponses_ouvertes_ecarte_les_dossiers_clos():
+    """Un dossier tranche a recu sa reponse : il ne sollicite plus l'equipe."""
+    al = _alertes(client_response=["reconnue", "contestee", "", "contestee"])
+    # A4 est CONFIRME dans le jeu de base, donc ecartee. A2 est contestee :
+    # elle passe devant A1, qui n'est que reconnue.
+    assert reponses_ouvertes(al)["alert_id"].tolist() == ["A2", "A1"]
+
+
+def test_reponses_ouvertes_place_les_contestations_en_tete():
+    """La contestation ouvre une enquete, la reconnaissance invite a clore --
+    et ce, meme quand une reconnaissance porte un meilleur score."""
+    al = _alertes(client_response=["reconnue", "reconnue", "contestee", "reconnue"],
+                  status=["EN_ATTENTE"] * 4,
+                  ml_score=[0.99, 0.10, 0.20, 0.85])
+    assert reponses_ouvertes(al)["alert_id"].tolist() == ["A3", "A1", "A4", "A2"]
+
+
+def test_reponses_ouvertes_ordonne_par_score_dans_chaque_groupe():
+    al = _alertes(client_response=["contestee", "contestee", "reconnue", "reconnue"],
+                  status=["EN_ATTENTE"] * 4,
+                  ml_score=[0.10, 0.90, 0.20, 0.80])
+    assert reponses_ouvertes(al)["alert_id"].tolist() == ["A2", "A1", "A4", "A3"]
+
+
+def test_reponses_ouvertes_sur_un_tableau_vide():
+    vide = _alertes().iloc[0:0]
+    assert reponses_ouvertes(vide).empty
+
+
+def test_une_reponse_inconnue_ne_sollicite_personne():
+    """Seules les deux reponses du formulaire comptent : une valeur inattendue
+    -- donnee ancienne, saisie directe en base -- ne doit pas remonter."""
+    al = _alertes(client_response=["peut-etre", "", None, ""],
+                  status=["EN_ATTENTE"] * 4)
+    assert reponses_ouvertes(al).empty

@@ -19,10 +19,10 @@ with st.sidebar:
 
 compte = user["account"]
 mine, alerts = cs.own_data(compte)
-cs.header("Mes operations", f"Releve du compte {compte}")
+cs.header("Mes opérations", f"Relevé du compte {compte}")
 
 if mine.empty:
-    st.info("Aucune operation enregistree sur votre compte.", icon=":material/info:")
+    st.info("Aucune opération enregistrée sur votre compte.", icon=":material/info:")
     st.stop()
 
 # ── Filtres ──────────────────────────────────────────────────

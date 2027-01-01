@@ -13,15 +13,22 @@ from utils.data_provider import get_transactions, get_alerts, modifier_alerte, t
 from utils.style import html
 
 # Etats de l'alerte traduits du point de vue du client.
+#
+# Le texte d'EN_ATTENTE disait « Aucune action n'est requise de votre part »,
+# alors que la carte affiche juste en dessous deux boutons qui demandent au
+# client s'il reconnait l'operation. Le message contredisait l'interface, et
+# c'est le message qui avait tort : la reponse du client oriente l'analyse.
 _ETATS = {
     "EN_ATTENTE": ("En cours d'examen", "#b8942e",
-                   "Nos equipes verifient cette operation. Aucune action n'est requise de votre part."),
+                   "Nos équipes vérifient cette opération. Reconnaissez-vous "
+                   "ce paiement ? Votre réponse nous aide à trancher plus vite."),
     "EN_COURS": ("En cours d'examen", "#b8942e",
-                 "Un analyste etudie actuellement cette operation."),
-    "CONFIRME": ("Fraude confirmee", "#c53030",
-                 "Cette operation a ete reconnue comme frauduleuse. Votre conseiller vous contactera."),
-    "FAUX_POSITIF": ("Operation validee", "#48bb78",
-                     "Verification terminee : cette operation est legitime."),
+                 "Un analyste étudie actuellement cette opération."),
+    "CONFIRME": ("Fraude confirmée", "#c53030",
+                 "Cette opération a été reconnue comme frauduleuse. Votre "
+                 "conseiller vous contactera."),
+    "FAUX_POSITIF": ("Opération validée", "#48bb78",
+                     "Vérification terminée : cette opération est légitime."),
 }
 
 
@@ -29,26 +36,72 @@ _ETATS = {
 # Messages de cloture adaptes a la reponse du client (contestation ou reconnaissance).
 _CLOTURE_CLIENT = {
     ("CONFIRME", "contestee"): (
-        "Votre contestation a ete validee : cette operation est reconnue frauduleuse "
-        "et votre dossier est pris en charge par nos equipes."
+        "Votre contestation a été validée : cette opération est reconnue "
+        "frauduleuse et votre dossier est pris en charge par nos équipes."
     ),
     ("FAUX_POSITIF", "contestee"): (
-        "Contestation examinee : nos equipes confirment que cette operation est legitime. "
-        "Le dossier est classe sans suite."
+        "Contestation examinée : nos équipes confirment que cette opération "
+        "est légitime. Le dossier est classé sans suite."
     ),
     ("CONFIRME", "reconnue"): (
-        "Malgre votre confirmation, l'analyse interne a classe cette operation comme frauduleuse. "
-        "Votre conseiller vous contactera."
+        "Malgré votre confirmation, l'analyse interne a classé cette opération "
+        "comme frauduleuse. Votre conseiller vous contactera."
     ),
     ("FAUX_POSITIF", "reconnue"): (
-        "Votre confirmation a ete prise en compte : l'alerte est levee et l'operation est validee."
+        "Votre confirmation a été prise en compte : l'alerte est levée et "
+        "l'opération est validée."
     ),
 }
 
 
 def euros(montant) -> str:
-    """Montant en francais : 7 335 355,50 EUR."""
-    return f"{montant:,.2f}".replace(",", " ").replace(".", ",") + " EUR"
+    """Montant en francais : 7 335 355,50 €.
+
+    L'espace avant le symbole est une **espace insecable** : la typographie
+    francaise l'impose, et sans elle le navigateur peut renvoyer le « € » seul
+    a la ligne suivante, ce qui arrive sur les cartes etroites.
+    """
+    return f"{montant:,.2f}".replace(",", "\u202f").replace(".", ",") + "\u00a0€"
+
+
+def pluriel(n: int, singulier: str, pluriel_: str = "") -> str:
+    """Accorde un nom avec son nombre : « 1 opération », « 3 opérations ».
+
+    L'interface affichait « 1 operation(s) ont ete reconnues frauduleuses ».
+    La parenthese evite d'accorder, mais elle se voit, et le verbe restait au
+    pluriel quel que soit le nombre.
+    """
+    return f"{n} {singulier if abs(n) <= 1 else (pluriel_ or singulier + 's')}"
+
+
+# Les types viennent de PaySim et n'ont pas a etre montres tels quels : un
+# client lit « Virement », pas « Transfer », et surtout pas « Cash Out ».
+_TYPES = {
+    "CASH_IN": "Dépôt",
+    "CASH_OUT": "Retrait",
+    "TRANSFER": "Virement",
+    "PAYMENT": "Paiement",
+    "DEBIT": "Prélèvement",
+}
+
+
+def date_courte(horodatage) -> str:
+    """Date d'alerte en francais : 21/12/2026.
+
+    Elle s'affichait en ISO -- `2026-12-21` -- par simple troncature de la
+    chaine. C'est le format d'une base de donnees, pas celui d'un releve, et il
+    jurait avec le detail de l'operation juste en dessous, deja en `%d/%m/%Y`.
+    """
+    try:
+        return pd.to_datetime(horodatage).strftime("%d/%m/%Y")
+    except (ValueError, TypeError):
+        # Un horodatage illisible ne doit pas faire disparaitre l'alerte.
+        return str(horodatage)[:10]
+
+
+def libelle_type(type_brut: str) -> str:
+    """Nom d'operation en langage client, le brut a defaut."""
+    return _TYPES.get(type_brut, str(type_brut).replace("_", " ").title())
 
 
 def own_data(account: str) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -69,17 +122,24 @@ def status_banner(alerts: pd.DataFrame) -> None:
     ouvertes = alerts[alerts["status"].isin(["EN_ATTENTE", "EN_COURS"])]
     confirmees = alerts[alerts["status"] == "CONFIRME"]
 
-    if len(confirmees):
-        couleur, fond, titre = "#c53030", "rgba(197,48,48,0.07)", "Fraude confirmee sur votre compte"
-        texte = (f"{len(confirmees)} operation(s) ont ete reconnues frauduleuses. "
+    n_conf, n_ouv = len(confirmees), len(ouvertes)
+    if n_conf:
+        couleur, fond = "#c53030", "rgba(197,48,48,0.07)"
+        titre = "Fraude confirmée sur votre compte"
+        verbe = "a été reconnue frauduleuse" if n_conf == 1 else "ont été reconnues frauduleuses"
+        texte = (f"{pluriel(n_conf, 'opération')} {verbe}. "
                  "Votre conseiller prendra contact avec vous.")
-    elif len(ouvertes):
-        couleur, fond, titre = "#b8942e", "rgba(201,168,76,0.10)", "Verification en cours"
-        texte = (f"{len(ouvertes)} operation(s) font l'objet d'une verification. "
-                 "Aucune action n'est requise de votre part pour l'instant.")
+    elif n_ouv:
+        couleur, fond = "#b8942e", "rgba(201,168,76,0.10)"
+        titre = "Vérification en cours"
+        verbe = "fait" if n_ouv == 1 else "font"
+        texte = (f"{pluriel(n_ouv, 'opération')} {verbe} l'objet d'une "
+                 "vérification. Votre réponse, si vous la donnez, accélère "
+                 "l'examen du dossier.")
     else:
-        couleur, fond, titre = "#48bb78", "rgba(72,187,120,0.09)", "Aucune anomalie detectee"
-        texte = "Aucune operation de votre compte n'est actuellement signalee."
+        couleur, fond = "#48bb78", "rgba(72,187,120,0.09)"
+        titre = "Aucune anomalie détectée"
+        texte = "Aucune opération de votre compte n'est actuellement signalée."
 
     html(
         f'<div class="cl-banner" style="border-color:{couleur};background:{fond}">'
@@ -100,10 +160,10 @@ def summary(mine: pd.DataFrame, alerts: pd.DataFrame, account: str) -> None:
     ]).nunique()
 
     cartes = [
-        ("Operations", f"{len(mine)}", "sur la periode", "#1a1a1a"),
-        ("Montant total", euros(mine["amount"].sum()), "mouvements cumules", "#1a1a1a"),
+        ("Opérations", f"{len(mine)}", "sur la période", "#1a1a1a"),
+        ("Montant total", euros(mine["amount"].sum()), "mouvements cumulés", "#1a1a1a"),
         ("Contreparties", f"{contreparties}", "comptes distincts", "#6b6560"),
-        ("En verification", f"{ouvertes}", "operations signalees",
+        ("En vérification", f"{ouvertes}", "opérations signalées",
          "#b8942e" if ouvertes else "#48bb78"),
     ]
     html(
@@ -118,8 +178,8 @@ def summary(mine: pd.DataFrame, alerts: pd.DataFrame, account: str) -> None:
     )
 
 
-_MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet",
-         "aout", "septembre", "octobre", "novembre", "decembre"]
+_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+         "août", "septembre", "octobre", "novembre", "décembre"]
 
 _ICONES = {"CASH_IN": "arrow_downward", "CASH_OUT": "arrow_upward",
            "TRANSFER": "swap_horiz", "PAYMENT": "shopping_cart", "DEBIT": "credit_card"}
@@ -129,7 +189,7 @@ def operations_list(mine: pd.DataFrame, account: str, limite: int | None = None,
                     tx_signalees: frozenset = frozenset()) -> None:
     """Releve groupe par mois. `limite` borne l'affichage (apercu de l'accueil)."""
     if mine.empty:
-        st.info("Aucune operation enregistree sur votre compte.", icon=":material/info:")
+        st.info("Aucune opération enregistrée sur votre compte.", icon=":material/info:")
         return
 
     ordonnees = mine.sort_values("timestamp", ascending=False)
@@ -151,16 +211,16 @@ def operations_list(mine: pd.DataFrame, account: str, limite: int | None = None,
         debit = r.nameOrig == account
         couleur, signe = ("#c53030", "-") if debit else ("#48bb78", "+")
         contrepartie = r.nameDest if debit else r.nameOrig
-        signalee = ('<span class="cl-flag">signalee</span>'
+        signalee = ('<span class="cl-flag">signalée</span>'
                     if r.id in tx_signalees else "")
         blocs.append(
             f'<div class="cl-op">'
             f'<span class="cl-op-ic">'
             f'{_ICONES.get(r.type, "payments")}</span>'
             f'<div class="cl-op-left">'
-            f'<span class="cl-op-type">{r.type.replace("_", " ").title()}{signalee}</span>'
+            f'<span class="cl-op-type">{libelle_type(r.type)}{signalee}</span>'
             f'<span class="cl-op-meta">{horodatage.strftime("%d/%m %H:%M")} · '
-            f'{"Debit" if debit else "Credit"} · {contrepartie}</span></div>'
+            f'{"Débit" if debit else "Crédit"} · {contrepartie}</span></div>'
             f'<div class="cl-op-amount" style="color:{couleur}">{signe} {euros(r.amount)}</div>'
             f"</div>"
         )
@@ -169,12 +229,13 @@ def operations_list(mine: pd.DataFrame, account: str, limite: int | None = None,
 
     reste = len(ordonnees) - len(affichees)
     if reste > 0:
-        st.caption(f"{reste} autre(s) operation(s) — voir « Mes operations ».")
+        st.caption(f"{pluriel(reste, 'autre opération', 'autres opérations')} "
+                   "— voir « Mes opérations ».")
 
 
 _REPONSE_LABEL = {
-    "reconnue": ("Vous avez reconnu cette operation", "#48bb78"),
-    "contestee": ("Vous avez conteste cette operation", "#c53030"),
+    "reconnue": ("Vous avez reconnu cette opération", "#48bb78"),
+    "contestee": ("Vous avez contesté cette opération", "#c53030"),
 }
 
 
@@ -186,10 +247,10 @@ def alerts_summary(alerts: pd.DataFrame) -> None:
     confirmees = int((alerts["status"] == "CONFIRME").sum())
     levees = int((alerts["status"] == "FAUX_POSITIF").sum())
     cartes = [
-        ("Total", f"{len(alerts)}", "operations signalees", "#1a1a1a"),
-        ("En cours d'examen", f"{en_cours}", "verification en cours", "#b8942e"),
-        ("Fraudes confirmees", f"{confirmees}", "reconnues frauduleuses", "#c53030"),
-        ("Levees", f"{levees}", "operations legitimes", "#48bb78"),
+        ("Total", f"{len(alerts)}", "opérations signalées", "#1a1a1a"),
+        ("En cours d'examen", f"{en_cours}", "vérification en cours", "#b8942e"),
+        ("Fraudes confirmées", f"{confirmees}", "reconnues frauduleuses", "#c53030"),
+        ("Levées", f"{levees}", "opérations légitimes", "#48bb78"),
     ]
     html(
         '<div class="cl-cards">'
@@ -208,7 +269,7 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
                  lecture_seule: bool = False) -> None:
     """Alertes presentees en langage client, avec possibilite de reponse."""
     if alerts.empty:
-        st.success("Aucune operation de votre compte n'est signalee.",
+        st.success("Aucune opération de votre compte n'est signalée.",
                    icon=":material/verified_user:")
         return
 
@@ -216,20 +277,20 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
 
     for r in alerts.sort_values("timestamp", ascending=False).itertuples():
         libelle, couleur, explication = _ETATS.get(
-            r.status, (r.status, "#9a938b", "Etat inconnu."))
+            r.status, (r.status, "#6b6560", "État inconnu."))
         reponse = texte(getattr(r, "client_response", "")).strip()
         explication = _CLOTURE_CLIENT.get((r.status, reponse), explication)
         op = ops.get(r.tx_id)
         detail = ""
         if op:
-            horodatage = pd.to_datetime(op["timestamp"]).strftime("%d/%m/%Y a %H:%M")
+            horodatage = pd.to_datetime(op["timestamp"]).strftime("%d/%m/%Y à %H:%M")
             # La contrepartie est l'autre partie de l'operation, vue du client.
             contrepartie = (op["nameDest"] if op["nameOrig"] == account
                             else op["nameOrig"])
-            sens = "Debit" if op["nameOrig"] == account else "Credit"
+            sens = "Débit" if op["nameOrig"] == account else "Crédit"
             detail = (f'<div class="cl-alert-op">'
                       f'<span class="cl-op-ic">{_ICONES.get(op["type"], "payments")}</span>'
-                      f'<span>{op["type"].replace("_", " ").title()} du {horodatage}<br>'
+                      f'<span>{libelle_type(op["type"])} du {horodatage}<br>'
                       f'{sens} · contrepartie <b>{contrepartie}</b></span></div>')
 
         bandeau = ""
@@ -243,9 +304,10 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
             f'<div class="cl-alert-head">'
             f'<span class="cl-alert-state" style="color:{couleur};'
             f'background:{couleur}1a">{libelle}</span>'
-            f'<span class="cl-alert-date">{str(r.timestamp)[:10]}</span></div>'
+            f'<span class="cl-alert-date">{date_courte(r.timestamp)}</span></div>'
             f'<div class="cl-alert-amount">{euros(r.amount)}</div>'
-            f'<div class="cl-alert-meta">Dossier {r.alert_id}</div>'
+            f'<div class="cl-alert-meta">Référence {r.alert_id} — '
+            f'à rappeler à votre conseiller</div>'
             f"{detail}"
             f'<div class="cl-alert-text">{explication}</div>'
             f"{bandeau}"
@@ -270,8 +332,8 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
                 # indiquer la reponse en vigueur.
                 g, d = st.columns(2)
                 choix = [
-                    (g, "reconnue", "Je reconnais cette operation", ":material/check:"),
-                    (d, "contestee", "Je ne reconnais pas cette operation",
+                    (g, "reconnue", "Je reconnais cette opération", ":material/check:"),
+                    (d, "contestee", "Je ne reconnais pas cette opération",
                      ":material/report:"),
                 ]
                 for colonne, valeur, libelle, icone in choix:
@@ -292,8 +354,8 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
                     st.rerun()
 
     st.caption(
-        "Le score du modele et le detail de l'analyse ne sont pas communiques : "
-        "ils relevent du dispositif interne de lutte contre la fraude."
+        "Le score du modèle et le détail de l'analyse ne sont pas communiqués : "
+        "ils relèvent du dispositif interne de lutte contre la fraude."
     )
 
 
@@ -303,7 +365,7 @@ def _repondre(alert_id: str, reponse: str) -> None:
     if not ok:
         # Le resultat etait ignore : un refus de l'API (dossier clos, API
         # injoignable) laissait croire au client que sa reponse etait prise.
-        st.error(f"Votre reponse n'a pas pu etre enregistree : {motif}",
+        st.error(f"Votre réponse n'a pas pu être enregistrée : {motif}",
                  icon=":material/error:")
         return
     st.rerun()
