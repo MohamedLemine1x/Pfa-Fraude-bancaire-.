@@ -84,6 +84,10 @@ with ca:
     fig.update_layout(**cl(height=230, bargap=0.04,
                            legend=dict(title="", orientation="h", y=1.12, x=0)))
     fig.update_traces(marker_line_width=0)
+    # Legende en libelles affiches (la couleur reste indexee sur ELEVE, MODERE...)
+    # et axe vertical nomme : px.histogram ne traduit pas « count ».
+    fig.for_each_trace(lambda t: t.update(name=RISK_FR.get(t.name, t.name)))
+    fig.update_yaxes(title_text="Transactions")
     st.plotly_chart(fig, use_container_width=True)
 
 with cb:

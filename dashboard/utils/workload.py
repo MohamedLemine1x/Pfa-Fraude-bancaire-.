@@ -14,6 +14,8 @@ from utils.contestation import est_contestee
 from utils.style import html
 
 _OUVERTS = ["EN_ATTENTE", "EN_COURS"]
+# Libelle affiche du niveau de risque (la valeur en base reste ELEVE, MODERE...).
+_RISQUE = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
 
 
 def file_prioritaire(ouverts: pd.DataFrame, top: int = 5) -> pd.DataFrame:
@@ -34,7 +36,7 @@ def file_prioritaire(ouverts: pd.DataFrame, top: int = 5) -> pd.DataFrame:
 def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
     miens = alerts[alerts["analyst"] == nom]
     if miens.empty:
-        st.info(f"Aucun dossier assigne a {nom}.", icon=":material/info:")
+        st.info(f"Aucun dossier assigné à {nom}.", icon=":material/info:")
         return
 
     ouverts = miens[miens["status"].isin(_OUVERTS)]
@@ -47,9 +49,9 @@ def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
 
     html(f'<div class="wl-title">Mon plan de charge &middot; {nom}</div>')
     cartes = [
-        ("Mes dossiers", f"{len(miens)}", "assignes au total", "#1a1a1a"),
-        ("A traiter", f"{len(ouverts)}", f"{part:.0f} % de la file d'equipe", "#b8942e"),
-        ("Traites", f"{traites}", f"taux de traitement {taux:.0f} %", "#48bb78"),
+        ("Mes dossiers", f"{len(miens)}", "assignés au total", "#1a1a1a"),
+        ("À traiter", f"{len(ouverts)}", f"{part:.0f} % de la file d'équipe", "#b8942e"),
+        ("Traités", f"{traites}", f"taux de traitement {taux:.0f} %", "#48bb78"),
         ("Faux positifs", f"{faux_positifs}",
          f"{faux_positifs / max(traites, 1) * 100:.0f} % des dossiers clos", "#9a938b"),
     ]
@@ -71,15 +73,15 @@ def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
 
     # Priorite : contestation du client, puis score du modele, puis montant.
     file = file_prioritaire(ouverts, top)
-    html('<div class="wl-sub">A traiter en priorite</div>')
+    html('<div class="wl-sub">À traiter en priorité</div>')
 
     lignes = []
     for r in file.itertuples():
-        marque = ('<span class="wl-conteste">conteste par le client</span>'
+        marque = ('<span class="wl-conteste">contesté par le client</span>'
                   if r.conteste else "")
         lignes.append(
             f'<div class="wl-row">'
-            f'<span class="wl-risk risk-{r.risk_level}">{r.risk_level}</span>'
+            f'<span class="wl-risk risk-{r.risk_level}">{_RISQUE.get(r.risk_level, r.risk_level)}</span>'
             f'<div class="wl-main"><span class="wl-id">{r.alert_id} &middot; {r.tx_id}'
             f'{marque}</span>'
             f'<span class="wl-meta">{str(r.timestamp)[:10]} &middot; '
@@ -91,6 +93,6 @@ def plan_de_charge(alerts: pd.DataFrame, nom: str, top: int = 5) -> None:
         )
     html('<div class="wl-list">' + "".join(lignes) + "</div>")
 
-    st.page_link("pages/2_Alertes.py", label="Ouvrir la file complete",
+    st.page_link("pages/2_Alertes.py", label="Ouvrir la file complète",
                  icon=":material/arrow_forward:")
     html('<div class="wl-sep"></div>')

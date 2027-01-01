@@ -12,7 +12,7 @@ import streamlit as st
 from utils.style import GLOBAL_CSS, cl, sidebar_nav, html
 from utils.auth import require_auth
 
-st.set_page_config(page_title="Explicabilite — FraudScore", layout="wide")
+st.set_page_config(page_title="Explicabilité — FraudScore", layout="wide")
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
 require_auth(page="5_Explainability")
@@ -26,8 +26,8 @@ _SHAP_VALUES = _MODELS_DIR / "shap_values.npy"
 _SHAP_X = _MODELS_DIR / "shap_X_sample.npy"
 
 html("""
-<div class="page-title">Explicabilite · Pourquoi cette transaction a-t-elle ete signalee ?</div>
-<div class="page-sub">Analyse SHAP : ce qui pese dans le score, globalement puis dossier par dossier</div>
+<div class="page-title">Explicabilité · Pourquoi cette transaction a-t-elle été signalée ?</div>
+<div class="page-sub">Analyse SHAP : ce qui pèse dans le score, globalement puis dossier par dossier</div>
 """)
 
 # Cet ecran repond d'une transaction, pas du modele. La validation croisee et
@@ -45,7 +45,7 @@ tab_shap, tab_waterfall = st.tabs([
 # ────────────────────────────────────────────────────────────
 with tab_shap:
     if not _SHAP_SUMMARY.exists():
-        st.warning("Donnees SHAP non disponibles. Executez le pipeline d'entrainement.")
+        st.warning("Données SHAP non disponibles. Exécutez le pipeline d'entraînement.")
         st.stop()
 
     with open(_SHAP_SUMMARY) as f:
@@ -56,10 +56,10 @@ with tab_shap:
 
     col_ctrl, col_info = st.columns([1, 2])
     with col_ctrl:
-        top_n = st.slider("Variables affichees", 5, min(30, n_features), 15, key="shap_top")
+        top_n = st.slider("Variables affichées", 5, min(30, n_features), 15, key="shap_top")
     with col_info:
         html(f'<div style="font-size:12px;color:#9a938b;padding-top:12px">'
-             f'{n_features} variables analysees sur {shap_data.get("n_samples", 1000)} transactions</div>')
+             f'{n_features} variables analysées sur {shap_data.get("n_samples", 1000)} transactions</div>')
 
     top = features_df.head(top_n).iloc[::-1]
 
@@ -86,14 +86,14 @@ with tab_shap:
     fig.update_yaxes(tickfont=dict(family="JetBrains Mono, monospace", size=11))
     st.plotly_chart(fig, use_container_width=True, theme=None)
 
-    with st.expander("Methodologie SHAP"):
+    with st.expander("Méthodologie SHAP"):
         html("""<div style="font-size:12.5px;color:#6b6560;line-height:1.75">
         L'approche <b>SHAP</b> (Lundberg & Lee, 2017) repose sur les valeurs de Shapley
-        issues de la theorie des jeux cooperatifs. Pour chaque prediction, elle attribue
-        a chaque variable une contribution marginale mesurant son impact sur la sortie du modele.<br><br>
-        L'importance globale correspond a la moyenne des valeurs absolues SHAP sur l'echantillon
-        d'evaluation. Les variables en tete du classement sont celles dont la variation modifie
-        le plus la probabilite de fraude predite.
+        issues de la théorie des jeux coopératifs. Pour chaque prédiction, elle attribue
+        à chaque variable une contribution marginale mesurant son impact sur la sortie du modèle.<br><br>
+        L'importance globale correspond à la moyenne des valeurs absolues SHAP sur l'échantillon
+        d'évaluation. Les variables en tête du classement sont celles dont la variation modifie
+        le plus la probabilité de fraude prédite.
         </div>""")
 
 
@@ -102,7 +102,7 @@ with tab_shap:
 # ────────────────────────────────────────────────────────────
 with tab_waterfall:
     if not (_SHAP_VALUES.exists() and _SHAP_X.exists() and _SHAP_SUMMARY.exists()):
-        st.warning("Donnees SHAP detaillees non disponibles.")
+        st.warning("Données SHAP détaillées non disponibles.")
         st.stop()
 
     shap_vals = np.load(_SHAP_VALUES)
@@ -125,7 +125,7 @@ with tab_waterfall:
     k1, k2, k3, k4 = st.columns(4)
     risk = "ELEVE" if prediction > 0.8 else "MODERE" if prediction > 0.5 else "FAIBLE"
     risk_color = {"ELEVE": "#c53030", "MODERE": "#c9a84c", "FAIBLE": "#48bb78"}[risk]
-    k1.metric("Score predit", f"{prediction:.4f}")
+    k1.metric("Score prédit", f"{prediction:.4f}")
     k2.metric("Base (E[f(x)])", f"{expected:.4f}")
     k3.metric("Contribution nette", f"{sv.sum():+.4f}")
     with k4:
@@ -162,5 +162,5 @@ with tab_waterfall:
 
     html("""<div style="font-size:11.5px;color:#9a938b;margin-top:-4px">
     Les contributions <span style="color:#c53030;font-weight:600">positives</span> augmentent
-    la probabilite de fraude, les <span style="color:#c9a84c;font-weight:600">negatives</span>
-    la diminuent. Le score predit = base + somme des contributions.</div>""")
+    la probabilité de fraude, les <span style="color:#c9a84c;font-weight:600">négatives</span>
+    la diminuent. Le score prédit = base + somme des contributions.</div>""")

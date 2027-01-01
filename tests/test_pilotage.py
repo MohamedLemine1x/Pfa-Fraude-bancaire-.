@@ -45,9 +45,9 @@ def test_la_charge_regroupe_par_analyste_et_par_statut():
     ])
     charge = P.charge_par_analyste(al)
     assert charge.loc["A.Benali", "Total"] == 2
-    assert charge.loc["A.Benali", "A traiter"] == 1
-    assert charge.loc["A.Benali", "Traites"] == 1
-    assert charge.loc["S.Ould", "A traiter"] == 1
+    assert charge.loc["A.Benali", "À traiter"] == 1
+    assert charge.loc["A.Benali", "Traités"] == 1
+    assert charge.loc["S.Ould", "À traiter"] == 1
 
 
 def test_la_charge_fait_remonter_les_non_assignes_en_ligne_propre():

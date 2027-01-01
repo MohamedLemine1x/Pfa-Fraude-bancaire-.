@@ -43,7 +43,7 @@ RISK_RANK = {"FAIBLE": 0, "MODERE": 1, "ELEVE": 2}
 RISK_COLOR = {"ELEVE": "#c53030", "MODERE": "#c9a84c", "FAIBLE": "#9a938b"}
 RISK_LABEL = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
 ROLES = {
-    "cycle":   ("Cycle",         "#805ad5", "#f3eefc", "&#x21bb;", "L'argent revient a son point de depart"),
+    "cycle":   ("Cycle",         "#805ad5", "#f3eefc", "&#x21bb;", "L'argent revient à son point de départ"),
     "fan_out": ("Dispersion",    "#c53030", "#fde8e8", "&#x2192;", "Un compte envoie vers &ge; 4 comptes (mules)"),
     "fan_in":  ("Concentration", "#c9a84c", "#fdf8ef", "&#x2190;", "&ge; 4 comptes envoient vers un seul"),
     "transit": ("Transit",       "#1a1a1a", "#f2ede5", "&#x21c4;", "Ressort ce qui entre (&plusmn; 20 %)"),
@@ -62,8 +62,8 @@ df = get_transactions()
 
 # ── Header ──
 html("""
-<div class="page-title">Graphe transactionnel · Ou circule l'argent suspect ?</div>
-<div class="page-sub">Reseau de comptes G = (V, E) · detection automatique des schemas de blanchiment</div>
+<div class="page-title">Graphe transactionnel · Où circule l'argent suspect ?</div>
+<div class="page-sub">Réseau de comptes G = (V, E) · détection automatique des schémas de blanchiment</div>
 """)
 
 # ── Filters ──
@@ -351,7 +351,7 @@ if st.session_state.get("inspect_acc") not in nodes:
     st.session_state["inspect_acc"] = ranked_nodes[0]
 
 st.write("")
-tab_inspect, tab_central, tab_time = st.tabs(["Inspecteur de compte", "Centralite", "Chronologie"])
+tab_inspect, tab_central, tab_time = st.tabs(["Inspecteur de compte", "Centralité", "Chronologie"])
 
 with tab_inspect:
     acc = st.selectbox("Compte à inspecter", ranked_nodes, key="inspect_acc",

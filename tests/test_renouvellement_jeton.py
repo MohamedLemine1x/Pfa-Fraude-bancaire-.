@@ -67,7 +67,7 @@ def test_echec_du_renouvellement_deconnecte(monkeypatch, contexte):
     def appel(role, compte, jeton):
         raise dp.JetonExpire("/alerts")
 
-    with pytest.raises(Deconnecte, match="expire"):
+    with pytest.raises(Deconnecte, match="expiré"):
         dp._avec_renouvellement(appel)
 
 

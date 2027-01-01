@@ -8,7 +8,7 @@ from utils.auth import require_auth
 from utils import client_space as cs
 
 st.set_page_config(
-    page_title="Mes operations — FraudScore", layout="wide", initial_sidebar_state="expanded"
+    page_title="Mes opérations — FraudScore", layout="wide", initial_sidebar_state="expanded"
 )
 st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
@@ -28,8 +28,8 @@ if mine.empty:
 # ── Filtres ──────────────────────────────────────────────────
 types = sorted(mine["type"].unique())
 gauche, droite = st.columns([2, 1])
-choisis = gauche.multiselect("Type d'operation", types, default=types)
-seulement_signalees = droite.toggle("Operations signalees uniquement")
+choisis = gauche.multiselect("Type d'opération", types, default=types)
+seulement_signalees = droite.toggle("Opérations signalées uniquement")
 
 signalees = frozenset(alerts["tx_id"])
 vue = mine[mine["type"].isin(choisis)]
@@ -40,8 +40,8 @@ if seulement_signalees:
 cs.summary(vue, alerts[alerts["tx_id"].isin(vue["id"])], compte)
 
 if vue.empty:
-    st.warning("Aucune operation ne correspond a ces filtres.", icon=":material/filter_alt_off:")
+    st.warning("Aucune opération ne correspond à ces filtres.", icon=":material/filter_alt_off:")
     st.stop()
 
-st.subheader(f"Releve · {len(vue)} operation(s)")
+st.subheader(f"Relevé · {len(vue)} opération(s)")
 cs.operations_list(vue, compte, tx_signalees=signalees)

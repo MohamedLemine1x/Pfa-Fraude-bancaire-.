@@ -18,7 +18,7 @@ from utils.contestation import contestees_ouvertes
 
 from src.api.authz import STATUTS_OUVERTS as OUVERTS, STATUTS_CLOS as CLOS
 
-NON_ASSIGNE = "(non assigne)"
+NON_ASSIGNE = "(non assigné)"
 
 
 def _analyste(valeur) -> str:
@@ -58,15 +58,15 @@ def charge_par_analyste(al: pd.DataFrame) -> pd.DataFrame:
     table = table[[*OUVERTS, *CLOS]]
 
     table["Total"] = table.sum(axis=1)
-    table["A traiter"] = table[list(OUVERTS)].sum(axis=1)
-    table["Traites"] = table[list(CLOS)].sum(axis=1)
+    table["À traiter"] = table[list(OUVERTS)].sum(axis=1)
+    table["Traités"] = table[list(CLOS)].sum(axis=1)
     # Un diviseur nul (analyste sans dossier, ou sans dossier clos) donne 0 et
     # non NaN, qui s'afficherait tel quel dans le tableau.
-    table["Taux de traitement"] = _taux(table["Traites"], table["Total"])
-    table["Taux de faux positifs"] = _taux(table["FAUX_POSITIF"], table["Traites"])
+    table["Taux de traitement"] = _taux(table["Traités"], table["Total"])
+    table["Taux de faux positifs"] = _taux(table["FAUX_POSITIF"], table["Traités"])
 
     table.index.name = "Analyste"
-    return table.sort_values("A traiter", ascending=False)
+    return table.sort_values("À traiter", ascending=False)
 
 
 def delais_de_traitement(al: pd.DataFrame) -> pd.Series:

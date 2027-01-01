@@ -60,8 +60,8 @@ al = get_alerts()
 with st.sidebar:
     sidebar_nav()
 
-CATS   = ["Bon", "Faible", "Moyen", "Eleve"]
-COLORS = {"Bon": "#48bb78", "Faible": "#c9a84c", "Moyen": "#1a1a1a", "Eleve": "#c53030"}
+CATS   = ["Bon", "Faible", "Moyen", "Élevé"]
+COLORS = {"Bon": "#48bb78", "Faible": "#c9a84c", "Moyen": "#1a1a1a", "Élevé": "#c53030"}
 df["index_cat"] = pd.cut(df["ml_score"], bins=[-0.01, 0.15, 0.50, 0.80, 1.01], labels=CATS)
 
 nb_fraud   = int(df["isFraud"].sum())
@@ -73,8 +73,8 @@ avg_score  = df["ml_score"].mean()
 
 # ── Header ──
 html("""
-<div class="page-title">Vue d'ensemble &middot; Ou en est la detection ?</div>
-<div class="page-sub">PaySim &middot; analyse en temps reel des transactions et alertes de fraude</div>
+<div class="page-title">Vue d'ensemble &middot; Où en est la détection ?</div>
+<div class="page-sub">PaySim &middot; analyse en temps réel des transactions et alertes de fraude</div>
 """)
 
 # ── Plan de charge de l'analyste connecte ───────────────────
@@ -125,9 +125,9 @@ ICON_BELL = '<svg viewBox="0 0 24 24"><path d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2
 ICON_EURO = '<svg viewBox="0 0 24 24"><path d="M12 8c-1.7 0-3 .9-3 2s1.3 2 3 2 3 .9 3 2-1.3 2-3 2m0-8c1.1 0 2.1.4 2.6 1M12 8V7m0 1v8m0 0v1m0-1c-1.1 0-2.1-.4-2.6-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
 
 kpis = [
-    ("Fraudes detectees", f"{nb_fraud}", f"{fraud_rate:.2f}% des transactions", "down", daily_fraud, "#c53030", ICON_ALERT),
-    ("Transactions", f"{len(df):,}", "analysees par le modele", "flat", daily_tx, "#c9a84c", ICON_TX),
-    ("Alertes elevees", f"{nb_eleve}", f"sur {len(al)} alertes", "down", np.cumsum(daily_fraud[:20]) if len(daily_fraud) >= 20 else daily_fraud, "#c9a84c", ICON_BELL),
+    ("Fraudes détectées", f"{nb_fraud}", f"{fraud_rate:.2f}% des transactions", "down", daily_fraud, "#c53030", ICON_ALERT),
+    ("Transactions", f"{len(df):,}", "analysées par le modèle", "flat", daily_tx, "#c9a84c", ICON_TX),
+    ("Alertes élevées", f"{nb_eleve}", f"sur {len(al)} alertes", "down", np.cumsum(daily_fraud[:20]) if len(daily_fraud) >= 20 else daily_fraud, "#c9a84c", ICON_BELL),
     ("Montant suspect", f"{montant_m:.1f}M&euro;", "total des alertes", "flat", daily_alert, "#1a1a1a", ICON_EURO),
 ]
 
@@ -153,9 +153,9 @@ c_main, c_right = st.columns([2.2, 1])
 with c_main:
     with st.container(border=True):
         html("""<div class="card-head">
-          <span class="card-head-title">Evolution des fraudes par indice</span>
-          <span class="card-head-sub">Moyenne lissee sur 31 jours</span>
-          <div class="card-head-right"><span class="card-head-tag">Jour &middot; Toutes les donnees</span></div>
+          <span class="card-head-title">Évolution des fraudes par indice</span>
+          <span class="card-head-sub">Moyenne lissée sur 31 jours</span>
+          <div class="card-head-right"><span class="card-head-tag">Jour &middot; Toutes les données</span></div>
         </div>""")
 
         grp = (df.groupby(["day", "index_cat"], observed=False).size()
@@ -193,8 +193,8 @@ with c_main:
 
 with c_right:
     with st.container(border=True):
-        html("""<div class="section-q">Ou se concentre la fraude ?</div>
-          <div class="section-q-sub">Repartition par type d'operation</div>""")
+        html("""<div class="section-q">Où se concentre la fraude ?</div>
+          <div class="section-q-sub">Répartition par type d'opération</div>""")
 
         type_fraud = (df[df["isFraud"] == 1].groupby("type").size().sort_values(ascending=False))
         type_total = df.groupby("type").size()
@@ -290,8 +290,8 @@ with c_heat:
 
 with c_donut:
     with st.container(border=True):
-        html("""<div class="section-q">Ou va l'argent ?</div>
-          <div class="section-q-sub">Repartition par niveau de risque</div>""")
+        html("""<div class="section-q">Où va l'argent ?</div>
+          <div class="section-q-sub">Répartition par niveau de risque</div>""")
 
         counts = df["index_cat"].value_counts().reindex(CATS, fill_value=0)
         total = counts.sum()
@@ -328,7 +328,7 @@ st.write("")
 with st.container(border=True):
     html("""<div class="card-head">
       <span class="card-head-title">Qui est le plus touche ?</span>
-      <span class="card-head-sub">Score moyen par type d'operation et niveau de risque</span>
+      <span class="card-head-sub">Score moyen par type d'opération et niveau de risque</span>
     </div>""")
 
     c_matrix, c_top = st.columns([1.2, 1])
@@ -336,7 +336,7 @@ with st.container(border=True):
     with c_matrix:
         types_list = sorted(df["type"].unique())
         risk_levels = ["ELEVE", "MODERE", "FAIBLE"]
-        risk_labels = {"ELEVE": "Eleve", "MODERE": "Modere", "FAIBLE": "Faible"}
+        risk_labels = {"ELEVE": "Élevé", "MODERE": "Modéré", "FAIBLE": "Faible"}
 
         m_th = "".join(f"<th>{risk_labels[r]}</th>" for r in risk_levels)
         m_rows = ""
@@ -366,7 +366,7 @@ with st.container(border=True):
 
     with c_top:
         html("""<div class="section-q">Quelles alertes traiter ?</div>
-          <div class="section-q-sub">Top 5 alertes par score decroissant</div>""")
+          <div class="section-q-sub">Top 5 alertes par score décroissant</div>""")
 
         top5 = al.sort_values("ml_score", ascending=False).head(5)
         for _, r in top5.iterrows():
@@ -389,14 +389,14 @@ st.write("")
 with st.container(border=True):
     html("""<div class="card-head">
       <span class="card-head-title">Alertes les plus critiques</span>
-      <span class="card-head-sub">Les 10 alertes au score le plus eleve</span>
+      <span class="card-head-sub">Les 10 alertes au score le plus élevé</span>
     </div>""")
 
     top = al.sort_values("ml_score", ascending=False).head(10)
     status_map = {
         "EN_ATTENTE":   ("#f5f0e8", "#6b6560", "En attente"),
         "EN_COURS":     ("#fdf8ef", "#9a7a1c", "En cours"),
-        "CONFIRME":     ("#fde8e8", "#c53030", "Confirmee"),
+        "CONFIRME":     ("#fde8e8", "#c53030", "Confirmée"),
         "FAUX_POSITIF": ("#f0f9f1", "#276749", "Faux positif"),
     }
     rows = ""
@@ -417,7 +417,7 @@ with st.container(border=True):
         )
     html(f"""
     <div class="fr-wrap"><table class="fr-table">
-      <thead><tr><th>Alerte</th><th>Compte emetteur</th><th>Type</th>
+      <thead><tr><th>Alerte</th><th>Compte émetteur</th><th>Type</th>
         <th style="text-align:right">Montant</th><th style="text-align:center">Score</th>
         <th>Statut</th><th style="width:18%">Niveau</th></tr></thead>
       <tbody>{rows}</tbody>

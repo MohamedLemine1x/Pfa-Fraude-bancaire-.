@@ -45,7 +45,7 @@ LIBELLES_METRIQUES = {
     "auc_pr": "AUC-PR",
     "auc_roc": "AUC-ROC",
     "f1": "F1-Score",
-    "precision": "Precision",
+    "precision": "Précision",
     "recall": "Rappel",
 }
 
@@ -198,8 +198,8 @@ def tableau(executions: list[Execution]) -> pd.DataFrame:
     lignes = []
     for e in executions:
         ligne = {
-            "Execution": e.id,
-            "Modele": e.libelle_modele,
+            "Exécution": e.id,
+            "Modèle": e.libelle_modele,
             "Jeu": e.jeu,
             "Statut": e.statut,
         }

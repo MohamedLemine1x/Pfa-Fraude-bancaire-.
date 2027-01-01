@@ -29,12 +29,12 @@ with st.sidebar:
 
 html("""
 <div class="page-title">Pilotage · La cellule tient-elle la charge ?</div>
-<div class="page-sub">Repartition du travail, delais de traitement et dossiers en souffrance</div>
+<div class="page-sub">Répartition du travail, délais de traitement et dossiers en souffrance</div>
 """)
 
 al = get_alerts()
 if al.empty:
-    st.info("Aucune alerte en base : rien a piloter pour le moment.",
+    st.info("Aucune alerte en base : rien à piloter pour le moment.",
             icon=":material/inbox:")
     st.stop()
 
@@ -45,10 +45,10 @@ ind = P.indicateurs(al)
 delai = ("—" if ind["delai_median_h"] is None
          else f"{ind['delai_median_h']:.1f} h")
 cartes = [
-    ("kpi-blue",  "Dossiers a traiter", f"{ind['a_traiter']}"),
-    ("kpi-pink",  "Non assignes",       f"{ind['non_assignes']}"),
+    ("kpi-blue",  "Dossiers à traiter", f"{ind['a_traiter']}"),
+    ("kpi-pink",  "Non assignés",       f"{ind['non_assignes']}"),
     ("kpi-amber", "Contestations",      f"{ind['contestations']}"),
-    ("kpi-gray",  "Delai median",       delai),
+    ("kpi-gray",  "Délai médian",       delai),
     ("kpi-green", "Taux de traitement", f"{ind['taux_traitement']:.0f} %"),
 ]
 for col, (cls, libelle, valeur) in zip(st.columns(5), cartes):
@@ -61,14 +61,14 @@ if ind["non_assignes"]:
     # Le premier levier du responsable : ces dossiers n'attendent personne.
     st.markdown(
         f'<div class="pil-alerte">{ind["non_assignes"]} dossier(s) ouvert(s) '
-        f'ne sont assignes a aucun analyste.</div>',
+        f'ne sont assignés à aucun analyste.</div>',
         unsafe_allow_html=True,
     )
 
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
 onglet_charge, onglet_delais, onglet_anciens = st.tabs(
-    ["Repartition de la charge", "Delais de traitement", "Dossiers en souffrance"]
+    ["Répartition de la charge", "Délais de traitement", "Dossiers en souffrance"]
 )
 
 # ── Repartition de la charge ────────────────────────────────
@@ -76,12 +76,12 @@ onglet_charge, onglet_delais, onglet_anciens = st.tabs(
 with onglet_charge:
     charge = P.charge_par_analyste(al)
     if charge.empty:
-        st.info("Aucun dossier a repartir.")
+        st.info("Aucun dossier à répartir.")
     else:
         couleurs = {"EN_ATTENTE": "#c9a84c", "EN_COURS": "#9a938b",
                     "CONFIRME": "#c53030", "FAUX_POSITIF": "#48bb78"}
         libelles = {"EN_ATTENTE": "En attente", "EN_COURS": "En cours",
-                    "CONFIRME": "Confirmee", "FAUX_POSITIF": "Faux positif"}
+                    "CONFIRME": "Confirmée", "FAUX_POSITIF": "Faux positif"}
         fig = go.Figure()
         for statut, couleur in couleurs.items():
             if statut in charge.columns:
@@ -97,7 +97,7 @@ with onglet_charge:
 
         st.dataframe(
             charge.reset_index()[[
-                "Analyste", "Total", "A traiter", "Traites",
+                "Analyste", "Total", "À traiter", "Traités",
                 "Taux de traitement", "Taux de faux positifs",
             ]],
             use_container_width=True, hide_index=True,
@@ -107,21 +107,21 @@ with onglet_charge:
             },
         )
         html('<div class="pil-note">Le taux de faux positifs se lit sur les seuls '
-             'dossiers clos. Un taux eleve n\'est pas un reproche a l\'analyste : '
-             'il mesure d\'abord la precision du modele sur les dossiers qu\'il recoit.</div>')
+             'dossiers clos. Un taux élevé n\'est pas un reproche à l\'analyste : '
+             'il mesure d\'abord la précision du modèle sur les dossiers qu\'il reçoit.</div>')
 
 # ── Delais de traitement ────────────────────────────────────
 
 with onglet_delais:
     delais = P.delais_de_traitement(al)
     if delais.empty:
-        st.info("Aucun dossier clos : le delai de traitement n'est pas encore mesurable.")
+        st.info("Aucun dossier clos : le délai de traitement n'est pas encore mesurable.")
     else:
         g1, g2, g3 = st.columns(3)
         for col, libelle, valeur in (
-            (g1, "Mediane", f"{delais.median():.1f} h"),
+            (g1, "Médiane", f"{delais.median():.1f} h"),
             (g2, "Moyenne", f"{delais.mean():.1f} h"),
-            (g3, "9e decile", f"{delais.quantile(0.9):.1f} h"),
+            (g3, "9e décile", f"{delais.quantile(0.9):.1f} h"),
         ):
             with col:
                 html(f'<div class="kpi-card kpi-gray">'
@@ -133,13 +133,13 @@ with onglet_delais:
             hovertemplate="%{y} dossier(s) entre %{x} h<extra></extra>",
         ))
         fig.update_layout(**cl(
-            height=330, xaxis_title="Heures entre ouverture et cloture",
+            height=330, xaxis_title="Heures entre ouverture et clôture",
             yaxis_title="Dossiers", margin=dict(l=55, r=20, t=24, b=45),
         ))
         st.plotly_chart(fig, use_container_width=True, theme=None)
         html(f'<div class="pil-note">Mesure sur {len(delais)} dossier(s) clos. '
              'Les dossiers encore ouverts sont exclus : les compter avec la date '
-             'du jour ferait baisser la mediane a chaque consultation.</div>')
+             'du jour ferait baisser la médiane à chaque consultation.</div>')
 
 # ── Dossiers en souffrance ──────────────────────────────────
 
@@ -159,7 +159,7 @@ with onglet_anciens:
             "Montant": anciens["amount"],
             # .get() sur un DataFrame rend la valeur par defaut telle quelle :
             # on repasse par une Series pour que .map reste valide colonne absente.
-            "Conteste": (anciens["client_response"] if "client_response" in anciens
+            "Contesté": (anciens["client_response"] if "client_response" in anciens
                          else pd.Series("", index=anciens.index)).map(
                 lambda v: "oui" if texte(v) == "contestee" else ""),
         })
@@ -170,6 +170,6 @@ with onglet_anciens:
                 "Montant": st.column_config.NumberColumn(format="%.0f €"),
             },
         )
-        html('<div class="pil-note">Les plus anciens d\'abord. Un dossier conteste '
-             'par son titulaire et toujours ouvert est le cas le plus couteux : '
-             'le client attend une reponse.</div>')
+        html('<div class="pil-note">Les plus anciens d\'abord. Un dossier contesté '
+             'par son titulaire et toujours ouvert est le cas le plus coûteux : '
+             'le client attend une réponse.</div>')

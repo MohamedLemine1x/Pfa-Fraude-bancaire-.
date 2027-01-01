@@ -33,7 +33,7 @@ def _refuse(at):
     # AppTest.session_state n'expose pas .get() : on teste l'appartenance.
     if "auth_refus" not in at.session_state:
         return False
-    return "Acces refuse" in str(at.session_state["auth_refus"])
+    return "Accès refusé" in str(at.session_state["auth_refus"])
 
 
 # ── Accueil ──────────────────────────────────────────────────
@@ -55,7 +55,7 @@ def test_l_admin_voit_l_etat_de_la_plateforme_et_non_la_detection(session_stream
     at = _lancer(session_streamlit, "dashboard/app.py", "admin", "admin")
     assert not _refuse(at)
     textes = " ".join(str(m.value) for m in at.markdown)
-    assert "Etat de la plateforme" in textes
+    assert "État de la plateforme" in textes
     assert "Ou en est la detection" not in textes
 
 
@@ -149,7 +149,7 @@ def test_supervision_administre_chaque_compte(session_streamlit, monkeypatch, co
     at = _lancer(session_streamlit, "dashboard/pages/6_Supervision.py", "admin", "admin")
     next(s for s in at.selectbox if s.label == "Compte").set_value(compte).run()
     assert not exceptions_reelles(at), exceptions_reelles(at)
-    assert next(s for s in at.selectbox if s.label == "Role").value == _USERS[compte]["role"]
+    assert next(s for s in at.selectbox if s.label == "Rôle").value == _USERS[compte]["role"]
 
 
 @pytest.mark.usefixtures("api_requise")

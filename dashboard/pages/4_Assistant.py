@@ -253,9 +253,9 @@ def answer_top():
 def answer_graph():
     def s(a):
         return a[:1] + "…" + a[-4:]
-    lines = ["### Schemas detectes dans le reseau suspect", "",
-             f"Reseau des flux moderes et eleves : **{G_NODES}** comptes, **{G_EDGES}** liens.", "",
-             f"**Cycles ({len(CYCLES)})** — l'argent revient a son point de depart"]
+    lines = ["### Schémas détectés dans le réseau suspect", "",
+             f"Réseau des flux modérés et élevés : **{G_NODES}** comptes, **{G_EDGES}** liens.", "",
+             f"**Cycles ({len(CYCLES)})** — l'argent revient à son point de départ"]
     lines += [f"- {' → '.join(s(n) for n in c + [c[0]])}" for c in CYCLES[:4]] or ["- aucun"]
     lines += ["", f"**Dispersion ({len(FAN_OUT)})** — un compte alimente plusieurs mules"]
     lines += [f"- `{n}` → {d} comptes" for n, d in FAN_OUT[:4]] or ["- aucun"]
@@ -300,15 +300,15 @@ def answer_paysim():
 
 def answer_help():
     return "\n".join([
-        "Requetes disponibles :", "",
-        "| Requete | Description |",
+        "Requêtes disponibles :", "",
+        "| Requête | Description |",
         "|---|---|",
-        "| **Synthese** | Indicateurs cles de la session |",
-        "| **Repartition par type** | Volume et fraude par type d'operation |",
-        "| **Alertes prioritaires** | Alertes non traitees par score decroissant |",
-        "| **Schemas du graphe** | Cycles, dispersion, concentration |",
-        "| **Plan d'action** | Actions recommandees par priorite |",
-        "| **Numero de compte** (ex. `C1234567890`) | Profil complet du compte |",
+        "| **Synthèse** | Indicateurs clés de la session |",
+        "| **Répartition par type** | Volume et fraude par type d'opération |",
+        "| **Alertes prioritaires** | Alertes non traitées par score décroissant |",
+        "| **Schémas du graphe** | Cycles, dispersion, concentration |",
+        "| **Plan d'action** | Actions recommandées par priorité |",
+        "| **Numéro de compte** (ex. `C1234567890`) | Profil complet du compte |",
         "| **Pourquoi ?** (avec contexte) | Analyse des facteurs de risque |",
     ])
 
@@ -363,7 +363,7 @@ if "chat" not in st.session_state:
 # ── Page header ──
 html("""
 <div class="page-title">Assistant · Que voulez-vous investiguer ?</div>
-<div class="page-sub">Interrogation contextuelle des transactions, alertes et schemas detectes</div>
+<div class="page-sub">Interrogation contextuelle des transactions, alertes et schémas détectés</div>
 """)
 
 c_chat, c_side = st.columns([2.3, 1.1], gap="medium")
@@ -434,17 +434,17 @@ with c_side:
     with st.container(border=True, key="quick"):
         html('<div class="side-title">Questions rapides</div>')
         quick = {
-            "Général": ["Alertes prioritaires", "Schemas du graphe", "Repartition par type"],
-            "Alerte": ["Facteurs de risque de cette alerte", "Actions recommandees"],
-            "Transaction": ["Facteurs de risque", "Schemas du graphe"],
-            "Compte": ["Profil de ce compte", "Schemas du graphe"],
+            "Général": ["Alertes prioritaires", "Schémas du graphe", "Répartition par type"],
+            "Alerte": ["Facteurs de risque de cette alerte", "Actions recommandées"],
+            "Transaction": ["Facteurs de risque", "Schémas du graphe"],
+            "Compte": ["Profil de ce compte", "Schémas du graphe"],
         }[mode]
         for i, text in enumerate(quick):
             if st.button(text, key=f"quick_{mode}_{i}", use_container_width=True, icon=":material/search:"):
                 st.session_state.pending = text
                 st.rerun()
 
-    if st.button("Reinitialiser la session", icon=":material/refresh:", use_container_width=True,
+    if st.button("Réinitialiser la session", icon=":material/refresh:", use_container_width=True,
                  disabled=not st.session_state.chat):
         st.session_state.chat = []
         st.rerun()
@@ -462,8 +462,8 @@ with c_chat:
             </svg>
           </div>
           <div><div class="chat-title">FraudScore — Analyse interactive</div>
-               <div class="chat-status"><i></i>Actif &middot; analyse basee sur les donnees chargees</div></div>
-          <span class="demo-tag">{"XGBoost · donnees reelles" if model_available() else "Mode demonstration"}</span>
+               <div class="chat-status"><i></i>Actif &middot; analyse basée sur les données chargées</div></div>
+          <span class="demo-tag">{"XGBoost · données réelles" if model_available() else "Mode démonstration"}</span>
         </div>
         """)
 
@@ -479,12 +479,12 @@ with c_chat:
                     </svg>
                   </div>
                   <div class="hero-title">Console d'investigation</div>
-                  <div class="hero-sub">Selectionnez une requete ou saisissez votre question ci-dessous</div>
+                  <div class="hero-sub">Sélectionnez une requête ou saisissez votre question ci-dessous</div>
                 </div>
                 """)
                 suggestions = [
-                    ("", "Synthese des donnees"), ("", "Alertes prioritaires"),
-                    ("", "Schemas du graphe"), ("", "Repartition par type"),
+                    ("", "Synthèse des données"), ("", "Alertes prioritaires"),
+                    ("", "Schémas du graphe"), ("", "Répartition par type"),
                     ("", "Plan d'action"), ("", "Informations PaySim"),
                 ]
                 with st.container(key="sugg"):
@@ -503,7 +503,7 @@ with c_chat:
 
         # Placeholder above the input so a new exchange appears in reading order
         live = st.container()
-        prompt = st.chat_input("Saisir une requete (ex. numero de compte, « pourquoi ? », « synthese »)")
+        prompt = st.chat_input("Saisir une requête (ex. numéro de compte, « pourquoi ? », « synthèse »)")
         prompt = prompt or st.session_state.pop("pending", None)
 
         if prompt:

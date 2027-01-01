@@ -274,7 +274,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
 .wl-row { display:flex; align-items:center; gap:14px; padding:12px 0;
           border-bottom:1px solid #f2ede5; }
 .wl-row:last-child { border-bottom:none; }
-.wl-risk { font-size:9.5px; font-weight:800; letter-spacing:0.5px; padding:3px 8px;
+.wl-risk { font-size:9.5px; font-weight:800; letter-spacing:0.5px; padding:3px 8px; text-transform:uppercase;
            border-radius:999px; flex-shrink:0; min-width:62px; text-align:center;
            background:rgba(0,0,0,0.04); }
 .wl-main { flex:1; min-width:0; }
@@ -1199,7 +1199,7 @@ def sidebar_nav(*_args, **_kwargs):
         # et n'arbitre pas la charge de la cellule. Son menu ne porte donc que
         # ce dont il a la charge.
         html('<div class="sb-section">Exploitation</div>')
-        nav("home",        "app.py",                  "Etat de la plateforme", ":material/monitor_heart:")
+        nav("home",        "app.py",                  "État de la plateforme", ":material/monitor_heart:")
         nav("Supervision", "pages/6_Supervision.py",  "Supervision",           ":material/shield_person:")
     elif user["role"] == "client":
         html('<div class="sb-section">Mon espace</div>')
@@ -1216,7 +1216,7 @@ def sidebar_nav(*_args, **_kwargs):
 
         nav("Graphe",         "pages/3_Graphe.py",         "Graphe transactionnel", ":material/hub:")
         nav("Assistant",      "pages/4_Assistant.py",      "Assistant",             ":material/search:")
-        nav("Explainability", "pages/5_Explainability.py", "Explicabilite",         ":material/psychology:")
+        nav("Explainability", "pages/5_Explainability.py", "Explicabilité",         ":material/psychology:")
         nav("IAMetrics",      "pages/9_IA_Metrics.py",      "IA Metrics",            ":material/monitoring:")
 
         if user["role"] == "responsable":
@@ -1257,7 +1257,7 @@ def sidebar_nav(*_args, **_kwargs):
 
     with st.container(key="sb-logout"):
         if st.button("Se déconnecter", icon=":material/logout:", width="stretch"):
-            auth.logout("Vous avez ete deconnecte.")
+            auth.logout("Vous avez été déconnecté.")
 
     html("""
     <div class="sb-footer"><span><b>v1.0.0</b> · PFA 5IASD</span><span>PaySim · 2026</span></div>

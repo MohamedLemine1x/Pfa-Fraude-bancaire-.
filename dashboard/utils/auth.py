@@ -172,7 +172,7 @@ def _revoquer_jetons_api() -> None:
             r = http.post(f"{API_URL}/api/auth/logout", timeout=5,
                           headers={"X-CSRF-Token": csrf, "Authorization": f"Bearer {jeton}"})
         except (requests.RequestException, ValueError, KeyError) as e:
-            log.warning("Deconnexion API impossible : %s", e)
+            log.warning("Déconnexion API impossible : %s", e)
             return
         if r.status_code != 401:
             return
@@ -241,7 +241,7 @@ def _consume_handoff() -> None:
 
     _nettoyer_url_jeton()
     if resp.status_code != 200:
-        st.session_state[_K_MSG] = "Lien de connexion expire : merci de vous reconnecter."
+        st.session_state[_K_MSG] = "Lien de connexion expiré : merci de vous reconnecter."
         return
 
     data = resp.json()
@@ -295,8 +295,8 @@ def require_auth(role: str | tuple[str, ...] | None = None,
         # Session expiree ou invalidee cote serveur
         _clear_auth_state()
         st.session_state[_K_MSG] = (
-            "Session expiree (inactivite de plus de "
-            f"{SESSION_IDLE_TIMEOUT // 60} min ou duree maximale de "
+            "Session expirée (inactivité de plus de "
+            f"{SESSION_IDLE_TIMEOUT // 60} min ou durée maximale de "
             f"{SESSION_ABSOLUTE_TIMEOUT // 3600} h atteinte). Merci de vous reconnecter."
         )
 
@@ -314,8 +314,8 @@ def _deny(user: dict, needed: tuple[str, ...]) -> None:
     """
     labels = " ou ".join(ROLE_LABELS.get(r, r) for r in needed)
     st.session_state[_K_REFUS] = (
-        f"Acces refuse : cette page est reservee au role {labels}. "
-        f"Vous etes connecte en tant que {user['username']} ({user['role_label']})."
+        f"Accès refusé : cette page est réservée au rôle {labels}. "
+        f"Vous êtes connecté en tant que {user['username']} ({user['role_label']})."
     )
     st.switch_page("app.py")
 
@@ -453,7 +453,7 @@ def _rediriger_vers_connexion(page: str | None = None) -> None:
             # Annoncer la destination : l'utilisateur quitte le dashboard pour
             # un autre service, et doit savoir qu'il y reviendra au bon endroit.
             st.markdown(
-                f'<div class="redir-retour">Vous serez ramene a '
+                f'<div class="redir-retour">Vous serez ramené à '
                 f'<b>{libelle_page(page)}</b></div>',
                 unsafe_allow_html=True,
             )

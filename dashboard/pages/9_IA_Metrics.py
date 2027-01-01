@@ -25,14 +25,14 @@ with st.sidebar:
     sidebar_nav()
 
 html("""
-<div class="page-title">IA Metrics · Comparaison des executions</div>
-<div class="page-sub">Registre des entrainements, leurs parametres et leurs metriques</div>
+<div class="page-title">IA Metrics · Comparaison des exécutions</div>
+<div class="page-sub">Registre des entraînements, leurs paramètres et leurs métriques</div>
 """)
 
 executions = M.toutes_executions()
 if not executions:
     st.warning(
-        "Aucun artefact d'entrainement dans `models/`. Executez le pipeline "
+        "Aucun artefact d'entraînement dans `models/`. Exécutez le pipeline "
         "(`python3 -m src.train_pipeline`) pour alimenter cette page.",
         icon=":material/science:",
     )
@@ -46,12 +46,12 @@ faussees = [e for e in executions if e.fuite]
 if faussees:
     st.markdown(
         f'<div class="ia-bandeau">'
-        f'<span class="ia-bandeau-t">{len(faussees)} execution(s) anterieure(s) '
-        f'a la correction de la fuite de donnees</span>'
-        f'<span class="ia-bandeau-s">Leurs metriques atteignent 1,000 par construction : '
-        f'le generateur PaySim vide le compte emetteur lors d\'une fraude, ce que '
-        f'certaines variables revelaient directement. Elles sont conservees comme '
-        f'point de comparaison, non comme resultat.</span>'
+        f'<span class="ia-bandeau-t">{len(faussees)} exécution(s) antérieure(s) '
+        f'à la correction de la fuite de données</span>'
+        f'<span class="ia-bandeau-s">Leurs métriques atteignent 1,000 par construction : '
+        f'le générateur PaySim vide le compte émetteur lors d\'une fraude, ce que '
+        f'certaines variables révélaient directement. Elles sont conservées comme '
+        f'point de comparaison, non comme résultat.</span>'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -59,7 +59,7 @@ if faussees:
 # ── Modele en production ────────────────────────────────────
 
 if production:
-    html('<div class="ia-section">Modele servi par l\'API</div>')
+    html('<div class="ia-section">Modèle servi par l\'API</div>')
     # Toutes les cartes dans la meme teinte : ailleurs dans le dashboard la
     # couleur porte un sens (rouge = eleve, vert = faux positif). Ici ce ne sont
     # que des mesures du meme modele ; les teinter reviendrait a les juger — la
@@ -81,16 +81,16 @@ if production:
 st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
 onglet_runs, onglet_comp, onglet_ecart, onglet_cv = st.tabs([
-    "Executions",
+    "Exécutions",
     "Comparaison",
-    "Avant / apres correction",
-    "Validation croisee",
+    "Avant / après correction",
+    "Validation croisée",
 ])
 
 # ── Onglet 1 : la liste des executions ──────────────────────
 
 with onglet_runs:
-    html('<div class="ia-hint">Selectionnez des lignes pour les comparer dans '
+    html('<div class="ia-hint">Sélectionnez des lignes pour les comparer dans '
          'l\'onglet suivant.</div>')
     df = M.tableau(executions)
     colonnes_metriques = [M.LIBELLES_METRIQUES[m] for m in M.METRIQUES]
@@ -110,8 +110,8 @@ with onglet_runs:
     lignes = selection["selection"]["rows"] if selection else []
     st.session_state["ia_selection"] = [executions[i].id for i in lignes]
 
-    html(f'<div class="ia-hint">{len(executions)} execution(s) · '
-         f'{len(lignes)} selectionnee(s)</div>')
+    html(f'<div class="ia-hint">{len(executions)} exécution(s) · '
+         f'{len(lignes)} sélectionnée(s)</div>')
 
 # ── Onglet 2 : comparaison ──────────────────────────────────
 
@@ -123,11 +123,11 @@ with onglet_comp:
         # Par defaut, la comparaison qui porte le propos : production contre
         # la meme architecture avant correction.
         choisies = [e for e in executions if e.id in ("production", "avant-correction")]
-        html('<div class="ia-hint">Aucune selection : comparaison par defaut entre '
-             'le modele de production et sa version d\'avant correction.</div>')
+        html('<div class="ia-hint">Aucune sélection : comparaison par défaut entre '
+             'le modèle de production et sa version d\'avant correction.</div>')
 
     if not choisies:
-        st.info("Selectionnez au moins une execution dans l'onglet precedent.")
+        st.info("Sélectionnez au moins une exécution dans l'onglet précédent.")
     else:
         fig = go.Figure()
         libelles = [M.LIBELLES_METRIQUES[m] for m in M.METRIQUES]
@@ -148,12 +148,12 @@ with onglet_comp:
             legend=dict(orientation="h", y=-0.18),
         ))
         st.plotly_chart(fig, use_container_width=True, theme=None)
-        html('<div class="ia-hint">Les barres hachurees signalent une execution '
-             'anterieure a la correction de la fuite.</div>')
+        html('<div class="ia-hint">Les barres hachurées signalent une exécution '
+             'antérieure à la correction de la fuite.</div>')
 
         # Coordonnees paralleles : la vue de comparaison d'un suivi d'experiences.
         if len(choisies) > 1:
-            html('<div class="ia-section">Profil des executions</div>')
+            html('<div class="ia-section">Profil des exécutions</div>')
             fig_pc = go.Figure(go.Parcoords(
                 line=dict(
                     color=list(range(len(choisies))),
@@ -183,10 +183,10 @@ with onglet_comp:
                         f'<div class="ia-conf-g">'
                         f'<div class="ia-c ia-c-tp"><b>{c["tp"]}</b><span>Vrais positifs</span></div>'
                         f'<div class="ia-c ia-c-fp"><b>{c["fp"]}</b><span>Faux positifs</span></div>'
-                        f'<div class="ia-c ia-c-fn"><b>{c["fn"]}</b><span>Faux negatifs</span></div>'
-                        f'<div class="ia-c ia-c-tn"><b>{c["tn"]:,}</b><span>Vrais negatifs</span></div>'
+                        f'<div class="ia-c ia-c-fn"><b>{c["fn"]}</b><span>Faux négatifs</span></div>'
+                        f'<div class="ia-c ia-c-tn"><b>{c["tn"]:,}</b><span>Vrais négatifs</span></div>'
                         f'</div>'
-                        f'<div class="ia-conf-f">{total:,} transactions evaluees</div>'
+                        f'<div class="ia-conf-f">{total:,} transactions évaluées</div>'
                         f'</div>'
                     )
 
@@ -197,8 +197,8 @@ with onglet_ecart:
     if not ecarts:
         st.info("La sauvegarde d'avant correction est absente de `models/`.")
     else:
-        html('<div class="ia-hint">Ce que la correction de la fuite a coute en '
-             'apparence, et gagne en realite : un modele a 1,000 ne hierarchise '
+        html('<div class="ia-hint">Ce que la correction de la fuite a coûté en '
+             'apparence, et gagne en réalité : un modèle à 1,000 ne hiérarchise '
              'plus les dossiers.</div>')
         fig = go.Figure()
         libelles = [M.LIBELLES_METRIQUES[m] for m in ecarts]
@@ -206,10 +206,10 @@ with onglet_ecart:
                              x=libelles, y=[v[0] for v in ecarts.values()],
                              marker_color="#c53030", marker_pattern_shape="/",
                              hovertemplate="Avant : %{y:.4f}<extra></extra>"))
-        fig.add_trace(go.Bar(name="Apres correction (production)",
+        fig.add_trace(go.Bar(name="Après correction (production)",
                              x=libelles, y=[v[1] for v in ecarts.values()],
                              marker_color="#c9a84c",
-                             hovertemplate="Apres : %{y:.4f}<extra></extra>"))
+                             hovertemplate="Après : %{y:.4f}<extra></extra>"))
         fig.update_layout(**cl(
             height=360, barmode="group", yaxis=dict(range=[0, 1.05]),
             margin=dict(l=50, r=20, t=20, b=40),
@@ -218,31 +218,31 @@ with onglet_ecart:
         st.plotly_chart(fig, use_container_width=True, theme=None)
 
         detail = pd.DataFrame([
-            {"Metrique": M.LIBELLES_METRIQUES[m],
+            {"Métrique": M.LIBELLES_METRIQUES[m],
              "Avant correction": f"{avant:.4f}",
-             "Apres correction": f"{apres:.4f}",
-             "Ecart": f"{apres - avant:+.4f}"}
+             "Après correction": f"{apres:.4f}",
+             "Écart": f"{apres - avant:+.4f}"}
             for m, (avant, apres) in ecarts.items()
         ])
         st.dataframe(detail, use_container_width=True, hide_index=True)
 
         exclues = (production.params.get("variables_exclues") if production else 0) or 0
         if exclues:
-            html(f'<div class="ia-note">{exclues} variables ont ete exclues du '
-                 f'reentrainement : celles croisant le montant et le solde de '
-                 f'l\'emetteur, qui revelaient la fraude par construction.</div>')
+            html(f'<div class="ia-note">{exclues} variables ont été exclues du '
+                 f'réentraînement : celles croisant le montant et le solde de '
+                 f'l\'émetteur, qui révélaient la fraude par construction.</div>')
 
 # ── Onglet 4 : validation croisee ───────────────────────────
 
 with onglet_cv:
     cv = M.validation_croisee()
     if not cv:
-        st.info("Aucun resultat de validation croisee dans `models/`.")
+        st.info("Aucun résultat de validation croisée dans `models/`.")
     else:
         if cv.get("fuite"):
             html('<div class="ia-note">Ces replis datent eux aussi d\'avant la '
-                 'correction de la fuite : ils mesurent la stabilite du decoupage '
-                 'temporel, non la performance actuelle du modele.</div>')
+                 'correction de la fuite : ils mesurent la stabilité du découpage '
+                 'temporel, non la performance actuelle du modèle.</div>')
 
         cols = st.columns(len(cv["moyennes"]) or 1)
         for col, (m, moyenne) in zip(cols, cv["moyennes"].items()):

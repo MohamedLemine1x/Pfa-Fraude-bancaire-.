@@ -23,10 +23,13 @@ from utils.style import html
 
 _BASE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _MODELS = os.path.join(_BASE, "models")
+# Libelle des lignes « dont ... » : le statut en base reste CONFIRME, EN_COURS...
+_STATUTS = {"CONFIRME": "confirmées", "EN_ATTENTE": "en attente",
+            "EN_COURS": "en cours", "FAUX_POSITIF": "faux positifs"}
 
 ARTEFACTS = (
     ("Base d'alertes", os.path.join(_BASE, "data", "alerts.db")),
-    ("Modele entraine", os.path.join(_MODELS, "best_model.joblib")),
+    ("Modèle entraîné", os.path.join(_MODELS, "best_model.joblib")),
     ("Valeurs SHAP", os.path.join(_MODELS, "shap_values.npy")),
 )
 
@@ -40,9 +43,9 @@ def _carte(classe: str, libelle: str, valeur: str) -> None:
 def rendre(user: dict) -> None:
     """Accueil complet de l'administrateur."""
     html("""
-    <div class="page-title">Etat de la plateforme &middot; Tout fonctionne-t-il ?</div>
-    <div class="page-sub">Sessions, verrouillages, artefacts et volumetrie agregee
-    &mdash; aucune donnee nominative</div>
+    <div class="page-title">État de la plateforme &middot; Tout fonctionne-t-il ?</div>
+    <div class="page-sub">Sessions, verrouillages, artefacts et volumétrie agrégée
+    &mdash; aucune donnée nominative</div>
     """)
 
     sessions = sec.all_sessions()
@@ -54,7 +57,7 @@ def rendre(user: dict) -> None:
     cartes = (
         ("kpi-blue", "Sessions actives", str(len(sessions))),
         ("kpi-pink", "Verrouillages", str(verrous)),
-        ("kpi-amber", "Jetons revoques", str(sec.count_revoked())),
+        ("kpi-amber", "Jetons révoqués", str(sec.count_revoked())),
         ("kpi-gray", "Comptes", str(len(sec._USERS))),
         ("kpi-green" if not manquants else "kpi-pink",
          "Artefacts", f"{len(ARTEFACTS) - len(manquants)}/{len(ARTEFACTS)}"),
@@ -65,22 +68,22 @@ def rendre(user: dict) -> None:
 
     if manquants:
         html('<div class="pil-alerte">Artefact(s) absent(s) : '
-             + ", ".join(manquants) + ". Relancez le pipeline d'entrainement.</div>")
+             + ", ".join(manquants) + ". Relancez le pipeline d'entraînement.</div>")
 
     st.markdown('<hr class="thin-hr">', unsafe_allow_html=True)
 
     gauche, droite = st.columns([1, 1])
 
     with gauche:
-        st.subheader("Volumetrie")
-        html('<div class="pil-note">Chiffres agreges, servis par <code>/stats</code>. '
-             "Le detail des dossiers releve de la cellule fraude.</div>")
+        st.subheader("Volumétrie")
+        html('<div class="pil-note">Chiffres agrégés, servis par <code>/stats</code>. '
+             "Le détail des dossiers relève de la cellule fraude.</div>")
         lignes = [
             ("Transactions", f"{int(stats.get('total_transactions', 0)):,}".replace(",", " ")),
-            ("Fraudes au jeu de donnees", str(int(stats.get("fraud_count", 0)))),
+            ("Fraudes au jeu de données", str(int(stats.get("fraud_count", 0)))),
             ("Alertes ouvertes en base", str(int(stats.get("alerts_total", 0)))),
         ]
-        lignes += [(f"dont {statut.lower().replace('_', ' ')}", str(int(n)))
+        lignes += [(f"dont {_STATUTS.get(statut, statut.lower().replace('_', ' '))}", str(int(n)))
                    for statut, n in sorted(par_statut.items())]
         st.dataframe({"Indicateur": [a for a, _ in lignes],
                       "Valeur": [b for _, b in lignes]},

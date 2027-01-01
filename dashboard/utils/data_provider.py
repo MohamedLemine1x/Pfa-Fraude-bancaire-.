@@ -86,7 +86,7 @@ def _avec_renouvellement(appel):
     except JetonExpire:
         nouveau = refresh_api_token()
         if not nouveau:
-            logout("Votre session a expire. Merci de vous reconnecter.")
+            logout("Votre session a expiré. Merci de vous reconnecter.")
         return appel(role, compte, nouveau)
 
 
@@ -203,7 +203,7 @@ def modifier_alerte(alert_id: str, updates: dict) -> tuple[bool, str]:
     pas si le dossier etait conteste, reserve au responsable ou mal saisi.
     """
     if not _contexte()[2]:
-        return False, "session sans jeton d'acces, reconnectez-vous"
+        return False, "session sans jeton d'accès, reconnectez-vous"
 
     def _patch(role: str, compte: str, jeton: str) -> requests.Response:
         r = _ecriture_csrf().patch(f"{API_URL}/api/alerts/{alert_id}", json=updates,
@@ -221,7 +221,7 @@ def modifier_alerte(alert_id: str, updates: dict) -> tuple[bool, str]:
         _alertes_api.clear()
         return True, ""
     motif = _motif_refus(r)
-    log.warning("Mise a jour refusee (%s) pour %s : %s", r.status_code, alert_id, motif)
+    log.warning("Mise à jour refusée (%s) pour %s : %s", r.status_code, alert_id, motif)
     return False, motif
 
 
@@ -244,7 +244,7 @@ def get_notifications_lues() -> set[str]:
     except requests.RequestException as e:
         # L'API injoignable ne doit pas vider la cloche : on considere tout
         # comme non lu plutot que de faire tomber la page.
-        log.warning("Accuses de lecture indisponibles : %s", e)
+        log.warning("Accusés de lecture indisponibles : %s", e)
         return set()
 
 
@@ -265,12 +265,12 @@ def marquer_notifications(lues: dict[str, str] | None = None,
     try:
         r = _avec_renouvellement(_post)
     except requests.RequestException as e:
-        log.warning("API injoignable pour les accuses de lecture : %s", e)
+        log.warning("API injoignable pour les accusés de lecture : %s", e)
         return False
     if r.status_code == 200:
         _accuses_api.clear()
         return True
-    log.warning("Accuses de lecture refuses (%s)", r.status_code)
+    log.warning("Accusés de lecture refusés (%s)", r.status_code)
     return False
 
 
