@@ -1,6 +1,6 @@
 # FraudScore : détection de fraudes bancaires
 
-[![Tests](https://github.com/MohamedLemine1x/Pfa-Fraude-bancaire-./actions/workflows/tests.yml/badge.svg)](https://github.com/MohamedLemine1x/Pfa-Fraude-bancaire-./actions/workflows/tests.yml)
+[![Tests](https://github.com/MohamedLemine1x/fraudscore/actions/workflows/tests.yml/badge.svg)](https://github.com/MohamedLemine1x/fraudscore/actions/workflows/tests.yml)
 
 Projet de fin d'année (PFA 5IIR, EMSI, 2026) : une plateforme qui note chaque transaction selon son risque de fraude, lève des alertes et permet à une cellule fraude de les traiter, du score du modèle jusqu'à la contestation par le client.
 
