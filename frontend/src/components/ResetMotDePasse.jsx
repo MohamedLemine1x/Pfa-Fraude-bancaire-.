@@ -54,7 +54,7 @@ export default function ResetMotDePasse({ onRetour }) {
         } catch (err) {
             // Le serveur annonce ce qui s'est passe : code expire, essais
             // restants. Aucune de ces reponses ne dit si le compte existe.
-            setErreur(err.message || "Code refuse.");
+            setErreur(err.message || "Code refusé.");
         } finally {
             setEnCours(false);
         }
@@ -63,12 +63,12 @@ export default function ResetMotDePasse({ onRetour }) {
     if (etape === "fait") {
         return (
             <div className="auth-card">
-                <div className="auth-card-head">Mot de passe change</div>
+                <div className="auth-card-head">Mot de passe changé</div>
                 <div className="auth-card-sub">
-                    Vos sessions ouvertes ont ete fermees. Connectez-vous avec le
+                    Vos sessions ouvertes ont été fermées. Connectez-vous avec le
                     nouveau mot de passe.
                 </div>
-                <button type="button" onClick={onRetour}>Retour a la connexion</button>
+                <button type="button" onClick={onRetour}>Retour à la connexion</button>
             </div>
         );
     }
@@ -80,7 +80,7 @@ export default function ResetMotDePasse({ onRetour }) {
                 <div className="auth-card-head">Votre code</div>
                 <div className="auth-card-sub">{info}</div>
 
-                <label htmlFor="code">Code a six chiffres</label>
+                <label htmlFor="code">Code à six chiffres</label>
                 <input
                     id="code"
                     inputMode="numeric"
@@ -95,12 +95,12 @@ export default function ResetMotDePasse({ onRetour }) {
                     id="mdp"
                     label="Nouveau mot de passe"
                     autoComplete="new-password"
-                    placeholder={`${MDP_MIN} caracteres minimum`}
+                    placeholder={`${MDP_MIN} caractères minimum`}
                     value={motDePasse}
                     onChange={(e) => setMotDePasse(e.target.value)}
                 >
                     {trop_court && (
-                        <div className="auth-hint">{MDP_MIN} caracteres minimum.</div>
+                        <div className="auth-hint">{MDP_MIN} caractères minimum.</div>
                     )}
                 </ChampMotDePasse>
 
@@ -119,7 +119,7 @@ export default function ResetMotDePasse({ onRetour }) {
                     disabled={enCours || code.length !== 6 || motDePasse.length < MDP_MIN
                               || !confirmation}
                 >
-                    {enCours ? "Verification..." : "Changer le mot de passe"}
+                    {enCours ? "Vérification…" : "Changer le mot de passe"}
                 </button>
                 <button type="button" className="auth-lien" onClick={onRetour}>
                     Annuler
@@ -130,9 +130,9 @@ export default function ResetMotDePasse({ onRetour }) {
 
     return (
         <form className="auth-card" onSubmit={envoyerDemande}>
-            <div className="auth-card-head">Mot de passe oublie</div>
+            <div className="auth-card-head">Mot de passe oublié</div>
             <div className="auth-card-sub">
-                Procedure reservee aux comptes clients. Les comptes internes
+                Procédure réservée aux comptes clients. Les comptes internes
                 (analyste, responsable, administrateur) passent par leur
                 administrateur.
             </div>
@@ -152,7 +152,7 @@ export default function ResetMotDePasse({ onRetour }) {
                 {enCours ? "Envoi..." : "Recevoir un code"}
             </button>
             <button type="button" className="auth-lien" onClick={onRetour}>
-                Retour a la connexion
+                Retour à la connexion
             </button>
         </form>
     );

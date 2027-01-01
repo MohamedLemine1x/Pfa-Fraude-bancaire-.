@@ -323,7 +323,7 @@ def alerts_cards(alerts: pd.DataFrame, account: str = "",
         with st.container(key=f"rep-{r.alert_id}"):
             if reponse and not en_edition:
                 # La reponse reste modifiable : un client peut s'etre trompe.
-                if st.button("Modifier ma reponse", key=f"mod-{r.alert_id}",
+                if st.button("Modifier ma réponse", key=f"mod-{r.alert_id}",
                              icon=":material/edit:"):
                     st.session_state[cle_edition] = True
                     st.rerun()

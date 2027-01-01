@@ -15,11 +15,11 @@ function messageErreur(err) {
     if (err.status === 429) {
         const delai = String(err.message || "").match(/\d+/);
         return delai
-            ? `Trop de tentatives : compte verrouille. Reessayez dans ${delai[0]} s.`
-            : "Trop de tentatives. Reessayez dans quelques minutes.";
+            ? `Trop de tentatives\u00a0: compte verrouillé. Réessayez dans ${delai[0]}\u00a0s.`
+            : "Trop de tentatives. Réessayez dans quelques minutes.";
     }
-    if (!err.status) return "Serveur injoignable. Verifiez que l'API est demarree.";
-    return "Connexion impossible pour le moment. Reessayez.";
+    if (!err.status) return "Serveur injoignable. Vérifiez que l'API est démarrée.";
+    return "Connexion impossible pour le moment. Réessayez.";
 }
 
 export default function Login() {
@@ -49,14 +49,14 @@ export default function Login() {
                     <span className="auth-name">
                         Fraud<em><span className="auth-s">S</span>core</em>
                     </span>
-                    <div className="auth-sub">Detection de fraude</div>
+                    <div className="auth-sub">Détection de fraude</div>
                 </div>
             </div>
 
             {oubli ? <ResetMotDePasse onRetour={() => { setOubli(false); setError(""); }} /> : (
             <form className="auth-card" onSubmit={onSubmit}>
                 <div className="auth-card-head">Connexion</div>
-                <div className="auth-card-sub">Acces reserve aux comptes autorises</div>
+                <div className="auth-card-sub">Accès réservé aux comptes autorisés</div>
 
                 <label htmlFor="username">Utilisateur</label>
                 <input
@@ -83,13 +83,13 @@ export default function Login() {
 
                 <button type="button" className="auth-lien"
                         onClick={() => setOubli(true)}>
-                    Mot de passe oublie ?
+                    Mot de passe oublié&nbsp;?
                 </button>
             </form>
             )}
 
             <div className="auth-foot">
-                <b>v1.0.0</b> · PFA 5IIR · Session inactive revoquee apres 30 min
+                <b>v1.0.0</b> · PFA 5IASD · Session inactive révoquée après 30&nbsp;min
             </div>
         </div>
     );

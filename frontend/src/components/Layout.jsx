@@ -81,7 +81,7 @@ export default function Layout({ pendingCount }) {
 
                 <div className="sb-spacer" />
                 <button className="sb-logout" onClick={signOut}>Se deconnecter</button>
-                <div className="sb-footer">v1.0.0 · PFA 5IIR · PaySim 2026</div>
+                <div className="sb-footer">v1.0.0 · PFA 5IASD · PaySim 2026</div>
             </aside>
 
             <main className="main">

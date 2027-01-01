@@ -708,8 +708,8 @@ def _masquer(adresse: str) -> str:
 # ferait de cette page un annuaire des comptes, et « reserve aux clients »
 # revelerait le role de chacun.
 _RESET_REPONSE_NEUTRE = (
-    "Si ce compte peut etre reinitialise de cette facon, un code a six chiffres "
-    "vient d'etre remis a son titulaire."
+    "Si ce compte peut être réinitialisé de cette façon, un code à six chiffres "
+    "vient d'être remis à son titulaire."
 )
 
 
@@ -800,7 +800,7 @@ async def reset_confirmer(body: ResetConfirmeRequest, request: Request):
 
     clear_reset_attempts(ip, username)
     log.info("Mot de passe reinitialise par code: user=%s", username)
-    return ResetResponse(message="Mot de passe change. Vous pouvez vous connecter.")
+    return ResetResponse(message="Mot de passe changé. Vous pouvez vous connecter.")
 
 
 # ═══════════════════════════════════════════════════════════

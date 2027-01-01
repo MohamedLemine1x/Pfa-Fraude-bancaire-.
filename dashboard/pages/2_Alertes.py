@@ -230,7 +230,7 @@ _REPONSES_FILTRE = {
     "contestee": f"Contestées ({nb_contestees})",
     "reconnue": f"Reconnues ({nb_reconnues})",
 }
-fl1, fl2, fl3, fl4 = st.columns([1, 1, 1, 1.1])
+fl1, fl2, fl3, fl4 = st.columns([1, 1, 1, 1.5])
 with fl4:
     st.markdown('<div class="filtre-reponse-label">Réponse du client</div>',
                 unsafe_allow_html=True)

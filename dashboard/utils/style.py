@@ -238,7 +238,7 @@ section[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]:hover [data-
                 font-size:11.5px; font-weight:700; display:inline-block; }
 
 /* Bloc de reponse : rattache visuellement a la carte qui le precede. */
-[class*="st-key-rep-"] { margin:-10px 0 18px; padding:0 18px; }
+[class*="st-key-rep-"] { margin:10px 0 18px; padding:0 18px; }
 [class*="st-key-rep-"] button {
     font-family:inherit; font-size:12.5px !important; min-height:36px;
     border-radius:10px !important;
@@ -1178,7 +1178,7 @@ def sidebar_nav(*_args, **_kwargs):
         </div>
         <div>
             <span class="sb-brand-name">Fraud<em><span class="sb-s">S</span>core</em></span>
-            <span class="sb-brand-sub">Detection de fraude</span>
+            <span class="sb-brand-sub">Détection de fraude</span>
         </div>
     </div>
     <div class="sb-profile">
@@ -1204,7 +1204,7 @@ def sidebar_nav(*_args, **_kwargs):
     elif user["role"] == "client":
         html('<div class="sb-section">Mon espace</div>')
         nav("home",          "app.py",                      "Mon compte",       ":material/account_balance:")
-        nav("MesOperations", "pages/7_Mes_Operations.py",   "Mes operations",   ":material/receipt_long:")
+        nav("MesOperations", "pages/7_Mes_Operations.py",   "Mes opérations",   ":material/receipt_long:")
         nav("MesAlertes",    "pages/8_Mes_Alertes.py",      "Mes alertes",      ":material/notifications_active:")
     else:
         html('<div class="sb-section">Analyse</div>')
@@ -1225,13 +1225,13 @@ def sidebar_nav(*_args, **_kwargs):
 
     html(f"""
     <div class="sb-overview">
-        <div class="sb-ov-title"><span>Apercu</span><span class="sb-ov-live"><i></i>Live</span></div>
+        <div class="sb-ov-title"><span>Aperçu</span><span class="sb-ov-live"><i></i>Live</span></div>
         <div class="sb-ov-row">
             <div class="sb-ov-top"><span>Transactions</span><b style="color:#1a1a1a">{total_tx:,}</b></div>
             <div class="sb-ov-bar"><div style="width:100%;background:#c9a84c"></div></div>
         </div>
         <div class="sb-ov-row">
-            <div class="sb-ov-top"><span>{"Signalees" if user["role"] == "client" else f"Fraudes · {fraud_pct:.1f}%"}</span><b style="color:#c53030">{nb_fraud}</b></div>
+            <div class="sb-ov-top"><span>{"Signalées" if user["role"] == "client" else f"Fraudes · {fraud_pct:.1f}%"}</span><b style="color:#c53030">{nb_fraud}</b></div>
             <div class="sb-ov-bar"><div style="width:{max(fraud_pct, 2):.1f}%;background:#c53030"></div></div>
         </div>
         <div class="sb-ov-row">
@@ -1251,16 +1251,16 @@ def sidebar_nav(*_args, **_kwargs):
             <span class="sb-badge">{user["role"].upper()}</span>
         </div>
         <div class="sb-sess-row"><span>Connexion</span><b>{auth.fmt_time(user["login_at"])}</b></div>
-        <div class="sb-sess-row"><span>Derniere activite</span><b>{auth.fmt_time(user["last_activity"])}</b></div>
+        <div class="sb-sess-row"><span>Dernière activité</span><b>{auth.fmt_time(user["last_activity"])}</b></div>
     </div>
     """)
 
     with st.container(key="sb-logout"):
-        if st.button("Se deconnecter", icon=":material/logout:", width="stretch"):
+        if st.button("Se déconnecter", icon=":material/logout:", width="stretch"):
             auth.logout("Vous avez ete deconnecte.")
 
     html("""
-    <div class="sb-footer"><span><b>v1.0.0</b> · PFA 5IIR</span><span>PaySim · 2026</span></div>
+    <div class="sb-footer"><span><b>v1.0.0</b> · PFA 5IASD</span><span>PaySim · 2026</span></div>
     """)
 
 
