@@ -1,0 +1,2086 @@
+\documentclass[11pt, a4paper]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\addto\captionsfrench{%
+  \renewcommand{\listfigurename}{Liste des figures}%
+  \renewcommand{\listtablename}{Liste des tableaux}%
+  \renewcommand{\tablename}{Tableau}%
+  \renewcommand{\bibname}{Bibliographie}%
+}
+\usepackage{lmodern}
+\usepackage{microtype}
+% Tolere un peu plus d'espacement plutot qu'un debordement dans la marge.
+\setlength{\emergencystretch}{1.5em}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{emptypage}
+\usepackage{enumitem}
+\usepackage{textcomp}
+\usepackage{lettrine}
+\usepackage{float}
+\usepackage{needspace}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, shapes.multipart, calc, babel}
+\usepackage{hyperref}
+
+\geometry{
+  top=2.5cm,
+  bottom=2.5cm,
+  left=3cm,
+  right=2.5cm,
+  headheight=15pt
+}
+
+\setstretch{1.0}
+\raggedbottom
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.4em}
+
+\newcommand{\introlettrine}[2]{%
+  \lettrine[lines=2, lhang=0.08, loversize=0.15, findent=0.2em, nindent=0em]{\textbf{#1}}{#2}%
+}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{
+  colorlinks=false,
+  pdfborder={0 0 0},
+  pdftitle={Plateforme intelligente de détection de fraudes bancaires},
+  pdfauthor={Aymen Nadir, Mohamed Lemine Ould Cheikh El Moustaphe},
+  pdfsubject={Rapport de projet de fin d'année : conception, réalisation et évaluation},
+}
+
+\definecolor{codekeyword}{RGB}{0,92,175}
+\definecolor{codecomment}{RGB}{0,128,96}
+\definecolor{codestring}{RGB}{163,21,21}
+\definecolor{codenumber}{RGB}{111,66,193}
+\definecolor{codeaccent}{RGB}{176,0,32}
+
+% --- Couleurs des diagrammes ---
+\definecolor{umlline}{RGB}{40,40,110}
+\definecolor{umlfill}{RGB}{236,238,252}
+\definecolor{arch1}{HTML}{1B2F5B}
+\definecolor{arch2}{HTML}{22407A}
+\definecolor{arch3}{HTML}{2A5291}
+\definecolor{arch4}{HTML}{3465A8}
+\definecolor{arch5}{HTML}{3F7BC4}
+\definecolor{arch6}{HTML}{6FA3DB}
+\definecolor{ucbg}{RGB}{250,250,250}
+
+\lstset{
+  basicstyle=\ttfamily\small\color{black},
+  keywordstyle=\bfseries\color{codekeyword},
+  commentstyle=\itshape\color{codecomment},
+  stringstyle=\color{codestring},
+  numberstyle=\color{codenumber},
+  identifierstyle=\color{black},
+  emphstyle=\bfseries\color{codeaccent},
+  breaklines=true,
+  breakatwhitespace=true,
+  frame=none,
+  numbers=none,
+  xleftmargin=0pt,
+  xrightmargin=0pt,
+  aboveskip=0.8em,
+  belowskip=0.8em,
+  tabsize=2,
+  showstringspaces=false,
+  captionpos=b,
+}
+
+\titleformat{\chapter}[block]
+  {\normalfont\Large\bfseries}
+  {\thechapter.}{1em}{}
+  [\vspace{0.5ex}\rule{\textwidth}{0.4pt}]
+
+\titlespacing*{\chapter}{0pt}{0pt}{16pt}
+
+\titleformat{\section}
+  {\normalfont\large\bfseries}
+  {\thesection}{1em}{}
+
+\titleformat{\subsection}
+  {\normalfont\normalsize\bfseries}
+  {\thesubsection}{1em}{}
+
+\titleformat{\subsubsection}
+  {\normalfont\normalsize\itshape}
+  {\thesubsubsection}{1em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small\thepage}
+\fancyfoot[C]{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\renewcommand{\chaptermark}[1]{\markboth{Chapitre \thechapter\ :\ #1}{}}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0pt}
+}
+
+\captionsetup{
+  font=small,
+  labelfont={bf,rm},
+  textfont=rm,
+  format=hang,
+  labelsep=colon,
+  margin=10pt,
+}
+
+\DeclareCaptionListFormat{figurelist}{Figure~#2 : }
+\DeclareCaptionListFormat{tablelist}{Tableau~#2 : }
+\captionsetup[figure]{listformat=figurelist}
+\captionsetup[table]{listformat=tablelist}
+
+\makeatletter
+\renewcommand*\l@figure{\@dottedtocline{1}{0em}{5.8em}}
+\renewcommand*\l@table{\@dottedtocline{1}{0em}{6.6em}}
+\renewcommand*\l@chapter[2]{%
+  \ifnum \c@tocdepth >\m@ne
+    \addpenalty{-\@highpenalty}%
+    \vskip 1.0em \@plus\p@
+    \setlength\@tempdima{6.1em}%
+    \begingroup
+      \parindent \z@ \rightskip \@pnumwidth
+      \parfillskip -\@pnumwidth
+      \leavevmode \bfseries
+      \advance\leftskip\@tempdima
+      \hskip -\leftskip
+      \def\numberline##1{\hb@xt@\@tempdima{Chapitre~##1\ :\ \hfil}}%
+      #1\nobreak\hfil \nobreak\hb@xt@\@pnumwidth{\hss #2}\par
+      \penalty\@highpenalty
+    \endgroup
+  \fi}
+\makeatother
+
+% --- Pastille de couleur pour la palette sémantique ---
+\newcommand{\swatch}[1]{\textcolor[HTML]{#1}{\rule[-0.25ex]{2.2em}{1.4ex}}}
+
+% --- Styles TikZ des diagrammes UML ---
+\tikzset{
+  seqpart/.style={draw=umlline, fill=umlfill, rounded corners=1pt, minimum height=0.85cm,
+                  text width=1.8cm, align=center, font=\scriptsize\bfseries, inner sep=2pt},
+  seqdb/.style={cylinder, shape border rotate=90, aspect=0.18, draw=umlline, fill=umlfill,
+                align=center, font=\scriptsize\bfseries, inner sep=2pt, minimum width=1.9cm},
+  lifeline/.style={dashed, gray!70},
+  call/.style={-{Stealth[length=1.8mm]}, umlline},
+  reply/.style={-{Stealth[length=1.8mm]}, dashed, umlline},
+  msgtxt/.style={font=\scriptsize, above, inner sep=1.5pt, align=center},
+  selftxt/.style={font=\scriptsize, inner sep=1.5pt, align=left, fill=white},
+  activ/.style={draw=umlline, fill=white},
+  frag/.style={draw=umlline},
+  fragtag/.style={draw=umlline, fill=white, font=\scriptsize\bfseries, inner sep=2pt, anchor=north west},
+  guard/.style={font=\scriptsize\itshape, anchor=north west, inner sep=2pt},
+  usecase/.style={ellipse, draw=umlline, fill=umlfill, font=\footnotesize, align=center,
+                  inner sep=1pt, minimum height=0.8cm, minimum width=3.3cm},
+  umlclass/.style={rectangle split, rectangle split parts=3, draw=umlline, fill=white,
+                   font=\scriptsize, text width=4.1cm, align=left, inner sep=3pt},
+  assoc/.style={umlline},
+  mult/.style={font=\scriptsize, inner sep=1.5pt},
+}
+
+% Nom de classe centré dans un rectangle UML
+\newcommand{\umlname}[1]{\makebox[\hsize][c]{#1}}
+
+% Acteur UML (bonhomme) : [#1] = côté du libellé (below, left, right),
+% #2 = position, #3 = nom de référence, #4 = libellé
+\tikzset{
+  actorlbl below/.style={anchor=north, at={(0,-0.24)}},
+  actorlbl left/.style={anchor=east, at={(-0.32,0.3)}},
+  actorlbl right/.style={anchor=west, at={(0.32,0.3)}},
+}
+\newcommand{\umlactor}[4][below]{%
+  \begin{scope}[shift={#2}]
+    \draw[umlline, thick] (0,0.62) circle (0.13);
+    \draw[umlline, thick] (0,0.49) -- (0,0.12) (-0.22,0.36) -- (0.22,0.36)
+                          (0,0.12) -- (-0.17,-0.18) (0,0.12) -- (0.17,-0.18);
+    \coordinate (#3) at (0,0.3);
+    \coordinate (#3-r) at (0.3,0.3);
+    \coordinate (#3-l) at (-0.3,0.3);
+    \node[font=\scriptsize\bfseries, align=center, actorlbl #1] (#3-label) {#4};
+  \end{scope}}
+
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.9}\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}\setcounter{totalnumber}{5}
+\begin{document}
+
+\pagenumbering{gobble}
+\hypersetup{pageanchor=false}
+
+% =========================================================================
+%  PAGE DE GARDE
+% =========================================================================
+\begin{titlepage}
+  \thispagestyle{empty}
+  \begin{center}
+    \vspace*{1cm}
+
+    \includegraphics[width=0.5\textwidth]{logo.png}\par
+    \vspace{0.8cm}
+
+    {\small\textls[80]{\textsc{Filière : Intelligence artificielle et science des données, 5IASD}}\par}
+    \vspace{0.5cm}
+    {\small\textls[80]{\textsc{Rapport de projet de fin d'année}}\par}
+    \vspace{0.2cm}
+    {\small\textls[80]{\textsc{Conception, réalisation et évaluation}}\par}
+
+    \vspace{1.2cm}
+    \rule{0.7\linewidth}{0.4pt}\par
+    \vspace{0.8cm}
+
+    {\LARGE\textsc{Plateforme intelligente de détection de fraudes bancaires}\par}
+    \vspace{0.6cm}
+    {\normalsize\textit{Analyse temporelle des graphes transactionnels et assistance conversationnelle par intelligence artificielle}\par}
+
+    \vspace{0.8cm}
+    \rule{0.7\linewidth}{0.4pt}\par
+
+    \vspace{1.5cm}
+    {\small\textit{Réalisé par :}\par}
+    \vspace{0.3cm}
+    {\normalsize\textit{Aymen Nadir}\par}
+    {\normalsize\textit{Mohamed Lemine Ould Cheikh El Moustaphe}\par}
+
+    \vfill
+
+    {\normalsize\textit{Pr.\ Houda Orchi}\hspace{1cm}{\small\textsc{Encadrante}}\par}
+
+    \vfill
+
+    \rule{0.2\linewidth}{0.4pt}\par
+    \vspace{0.5cm}
+    {\small\textls[90]{\textsc{Année universitaire 2026 -- 2027}}\par}
+    \vspace{0.5cm}
+  \end{center}
+\end{titlepage}
+
+\clearpage
+
+\hypersetup{pageanchor=true}
+\pagenumbering{roman}
+\setcounter{page}{1}
+
+% =========================================================================
+%  DÉDICACE
+% =========================================================================
+\chapter*{Dédicace}
+\addcontentsline{toc}{chapter}{Dédicace}
+\markboth{Dédicace}{}
+
+\vspace*{2cm}
+
+\begin{center}
+\textit{À nos chers parents,}
+\vspace{0.6cm}
+
+\textit{pour leur soutien inconditionnel, leurs sacrifices et leurs encouragements constants tout au long de notre parcours.}
+\vspace{1.2cm}
+
+\textit{À nos familles et à nos amis,}
+\vspace{0.6cm}
+
+\textit{pour leur présence et leur confiance à chaque étape de ce chemin.}
+\vspace{1.2cm}
+
+\textit{À tous ceux qui croient en la valeur du travail rigoureux et de l'apprentissage continu.}
+\end{center}
+
+% =========================================================================
+%  REMERCIEMENTS
+% =========================================================================
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+\markboth{Remerciements}{}
+
+Au terme de notre projet de fin d'année, nous tenons à exprimer notre sincère reconnaissance à notre encadrante, Madame Houda Orchi, pour la qualité de son encadrement, ses conseils éclairés et la disponibilité dont elle a fait preuve tout au long de ce travail.
+
+Nous remercions également l'ensemble du corps enseignant et de l'administration de l'École marocaine des sciences de l'ingénieur (EMSI) pour la qualité de la formation dispensée, qui nous a donné les bases nécessaires à la conduite de ce projet.
+
+Nos remerciements s'adressent enfin aux membres du jury, qui nous font l'honneur d'évaluer ce travail, ainsi qu'à nos familles et à nos proches pour leur soutien constant durant cette période.
+
+% =========================================================================
+%  RÉSUMÉ
+% =========================================================================
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+\markboth{Résumé}{}
+
+Ce projet porte sur la conception et la réalisation d'une plateforme intelligente de détection des fraudes bancaires. Les dispositifs traditionnels, fondés sur des règles métier fixes et sur l'examen isolé de chaque transaction, peinent à repérer des comportements frauduleux coordonnés, répartis sur plusieurs comptes et étalés dans le temps. La solution proposée combine un modèle d'apprentissage supervisé qui attribue un score de risque à chaque transaction, une analyse temporelle des graphes transactionnels qui révèle les schémas de blanchiment (cycles, concentration, redistribution) et un assistant conversationnel qui explique les alertes en langage naturel. Un moteur de scoring consolide ces résultats en trois niveaux de risque, génère les alertes et notifie le client en cas de risque élevé ; le client peut ensuite contester l'opération depuis son espace, et sa contestation est remontée en priorité aux analystes, la décision finale restant toujours du ressort de l'analyste.
+
+Ce rapport présente la conception et la réalisation de la plateforme. Il comprend une étude exploratoire du jeu de données PaySim, qui met en évidence un déséquilibre extrême des classes (0,13~\% de fraudes), l'analyse des besoins en dix-huit fonctionnalités réparties en huit modules, une architecture en couches fondée sur l'écosystème Python (FastAPI, XGBoost, NetworkX, LangChain, Streamlit), une modélisation UML complétée par un modèle de données, ainsi qu'un prototype fonctionnel de l'interface. L'entraînement des modèles a révélé une fuite structurelle propre au simulateur PaySim, dont les métriques parfaites ne mesuraient qu'une règle de génération ; une fois les variables en cause écartées, le modèle XGBoost retenu atteint une AUC-PR de 0,801 et ordonne réellement les dossiers. Le prototype distingue quatre rôles, administrateur, analyste, responsable de la cellule fraude et client, chacun restreint à son métier, et s'accompagne d'une suite de 523 tests automatisés, exécutée à chaque modification du code par intégration continue.
+
+\vspace{0.5cm}
+\textbf{Mots-clés :} détection de fraude, apprentissage automatique, graphes transactionnels, analyse temporelle, assistant conversationnel, PaySim.
+
+% =========================================================================
+%  ABSTRACT
+% =========================================================================
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+\markboth{Abstract}{}
+{\NoAutoSpacing % abstract en anglais : pas d'espace avant : et ;
+
+This project deals with the design and implementation of an intelligent platform for banking fraud detection. Traditional systems, based on fixed business rules and on the isolated examination of each transaction, struggle to identify coordinated fraudulent behaviors spread across several accounts and over time. The proposed solution combines a supervised machine learning model that assigns a risk score to each transaction, a temporal analysis of transaction graphs that reveals money laundering patterns (cycles, concentration, redistribution) and a conversational assistant that explains alerts in natural language. A scoring engine consolidates these results into three risk levels, generates alerts and notifies the customer when the risk is high; the customer can then dispute the operation from a personal space, and the dispute is escalated to the analysts, while the final decision always remains with the analyst.
+
+This report presents the design and implementation of the platform. It includes an exploratory study of the PaySim dataset, which highlights an extreme class imbalance (0.13\% of frauds), a requirements analysis organized into eighteen features grouped into eight modules, a layered architecture built on the Python ecosystem (FastAPI, XGBoost, NetworkX, LangChain, Streamlit), a UML modeling completed by a data model, and a working prototype of the user interface. Training the models revealed a structural leak specific to the PaySim simulator, whose perfect metrics only measured a generation rule; once the affected features are removed, the selected XGBoost model reaches a PR-AUC of 0.801 and genuinely ranks the cases. The prototype distinguishes four roles, administrator, analyst, fraud team manager and customer, each restricted to its own job, and comes with a suite of 523 automated tests, run on every code change through continuous integration.
+
+\vspace{0.5cm}
+\textbf{Keywords:} fraud detection, machine learning, transaction graphs, temporal analysis, conversational assistant, PaySim.
+}
+
+\clearpage
+
+\setcounter{tocdepth}{1}
+\tableofcontents
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Liste des figures}
+\listoffigures
+
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{Liste des tableaux}
+\listoftables
+
+% =========================================================================
+%  LISTE DES ABRÉVIATIONS
+% =========================================================================
+\chapter*{Liste des abréviations}
+\addcontentsline{toc}{chapter}{Liste des abréviations}
+\markboth{Liste des abréviations}{}
+
+\vspace{0.3cm}
+
+\begin{description}[
+  style=nextline,
+  leftmargin=3.2cm,
+  labelwidth=3.0cm,
+  labelsep=0.2cm,
+  font=\bfseries,
+  itemsep=0.3em,
+  parsep=0pt
+]
+  \item[API] \textit{Application Programming Interface}
+  \item[AUC-PR] \textit{Area Under the Precision-Recall Curve}
+  \item[CSRF] \textit{Cross-Site Request Forgery} (falsification de requête intersite)
+  \item[CSV] \textit{Comma-Separated Values}
+  \item[ETL] \textit{Extract, Transform, Load}
+  \item[GNN] \textit{Graph Neural Network} (réseau de neurones sur graphes)
+  \item[HMAC] \textit{Hash-based Message Authentication Code} (code d'authentification de message)
+  \item[HSTS] \textit{HTTP Strict Transport Security}
+  \item[IA] Intelligence artificielle
+  \item[JWT] \textit{JSON Web Token}
+  \item[LLM] \textit{Large Language Model} (grand modèle de langage)
+  \item[ML] \textit{Machine Learning} (apprentissage automatique)
+  \item[RAG] \textit{Retrieval-Augmented Generation} (génération augmentée par récupération)
+  \item[REST] \textit{Representational State Transfer}
+  \item[ROC] \textit{Receiver Operating Characteristic}
+  \item[SHAP] \textit{SHapley Additive exPlanations}
+  \item[SMOTE] \textit{Synthetic Minority Over-sampling Technique}
+  \item[SMS] \textit{Short Message Service}
+  \item[SVM] \textit{Support Vector Machine} (machine à vecteurs de support)
+  \item[UML] \textit{Unified Modeling Language}
+\end{description}
+
+\clearpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+% =========================================================================
+%  INTRODUCTION GÉNÉRALE
+% =========================================================================
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{Introduction générale}{}
+
+\introlettrine{L}{a transformation} numérique du secteur bancaire a profondément modifié la nature des opérations financières. La généralisation des virements instantanés, des paiements mobiles et des transferts électroniques entre comptes a fait croître le volume des transactions dans des proportions telles qu'un contrôle manuel exhaustif n'est plus envisageable. Dans le même temps, les fraudeurs ont fait évoluer leurs méthodes : plutôt que de recourir à une opération isolée et facilement repérable, ils organisent des chaînes d'opérations réparties sur plusieurs comptes et étalées dans le temps, de manière à rester sous les seuils de surveillance. Les établissements bancaires doivent ainsi détecter des comportements de plus en plus discrets au sein de flux de plus en plus massifs, tout en limitant les fausses alertes qui mobilisent inutilement leurs équipes.
+
+Les dispositifs de détection traditionnels, fondés sur des règles métier prédéfinies et sur l'examen individuel de chaque transaction, sont mal adaptés à ces nouveaux schémas. Une opération peut en effet paraître parfaitement légitime prise isolément et ne révéler son caractère suspect qu'une fois replacée dans l'enchaînement des opérations qui l'entourent, par exemple lorsqu'un compte reçoit en quelques heures des fonds de plusieurs sources avant de les redistribuer aussitôt. À cette limite de détection s'ajoute une difficulté opérationnelle : les scores produits par les modèles statistiques sont souvent opaques pour les analystes, ce qui ralentit le traitement des alertes et réduit la confiance accordée à l'outil. L'intelligence artificielle, l'analyse des graphes et les modèles de langage récents offrent des réponses complémentaires à ces deux difficultés, à condition d'être combinés au sein d'un même environnement de travail.
+
+C'est dans ce contexte que s'inscrit le présent projet, dont la problématique centrale est la suivante : \textit{comment concevoir et développer une plateforme intelligente capable de détecter les transactions bancaires potentiellement frauduleuses, d'identifier des comportements suspects à partir de l'analyse temporelle des graphes transactionnels, et de faciliter leur interprétation grâce à un assistant conversationnel fondé sur l'intelligence artificielle ?} Cette question en soulève plusieurs autres, qui structurent l'ensemble du travail : il s'agit de déterminer comment exploiter les données transactionnelles pour repérer les opérations à risque, comment représenter et analyser les interactions financières entre comptes, comment intégrer l'évolution temporelle des transactions, dans quelle mesure les caractéristiques relationnelles et temporelles enrichissent la détection, comment combiner ces différentes sources d'information pour produire des alertes pertinentes et interprétables, et enfin comment concevoir un assistant conversationnel qui facilite réellement l'investigation.
+
+Pour y répondre, le projet vise à concevoir, développer et valider une plateforme web construite autour de trois axes complémentaires. Le premier est un modèle d'apprentissage automatique supervisé qui attribue un score de risque à chaque transaction ; un détecteur d'anomalies doit le compléter à terme. Le deuxième est une analyse temporelle des graphes transactionnels, chargée de repérer les structures caractéristiques du blanchiment telles que les cycles, la concentration des fonds ou leur redistribution rapide. Le troisième est un assistant conversationnel qui restitue en langage naturel les motifs de chaque alerte, en s'appuyant exclusivement sur les données réellement disponibles. Ces trois axes alimentent un moteur de scoring unique, qui génère les alertes, notifie le client en cas de risque élevé et laisse à l'analyste la décision finale. Le présent rapport couvre l'ensemble de ce travail : l'étude des données, l'analyse des besoins, la conception de la plateforme, la réalisation de son prototype et l'évaluation critique des modèles de détection.
+
+Le rapport est organisé en trois chapitres. Le premier chapitre, consacré au contexte, à l'état de l'art et à l'étude des données, précise le cadre et les enjeux du projet, passe en revue les principales approches de détection de fraude, de l'apprentissage supervisé aux graphes temporels et aux assistants conversationnels, puis présente le jeu de données PaySim, son analyse exploratoire et les règles de préparation qui garantissent l'intégrité de l'évaluation. Le deuxième chapitre traite de l'analyse des besoins et de la conception du système : il identifie les acteurs et leurs droits, formalise les besoins fonctionnels et non fonctionnels, décrit l'architecture logicielle en couches et modélise la plateforme au moyen des diagrammes UML de cas d'utilisation, de classes, de séquence et d'activité, complétés par le modèle de données. Le troisième chapitre détaille la conception des modules intelligents (détection, analyse des graphes, analyse temporelle, scoring, alertes et notification, assistant conversationnel), présente les résultats de l'entraînement et leur analyse critique, décrit le prototype d'interface réalisé, espace client compris, et définit la stratégie de tests et de validation, dont la partie automatisée est déjà en place. Une conclusion générale dresse enfin le bilan du projet, en souligne les limites et en trace les perspectives.
+
+% =========================================================================
+%  CHAPITRE 1
+% =========================================================================
+\chapter{Contexte, état de l'art et étude des données}\label{chn:1}
+
+Avant de concevoir la plateforme, il est nécessaire de comprendre précisément le problème à résoudre, les solutions déjà proposées dans la littérature et la nature des données disponibles. Ce chapitre précise d'abord le cadre du projet, ses enjeux et ses objectifs spécifiques. Il dresse ensuite un état de l'art des méthodes de détection de fraude, des règles métier aux graphes temporels et aux assistants conversationnels, afin de positionner la solution retenue. Il présente enfin le jeu de données PaySim, son analyse exploratoire et les règles de préparation qui garantissent l'intégrité de l'évaluation, ces éléments conditionnant directement les choix de conception des chapitres suivants.
+
+\section{Cadre et enjeux du projet}\label{ch:contexte}
+
+\subsection{Présentation du projet}
+
+Le projet s'inscrit dans le cadre du projet de fin d'année de la filière Intelligence artificielle et science des données. Il répond à un cahier des charges fonctionnel et technique qui décrit une plateforme web, développée principalement en Python, destinée aux analystes chargés de la lutte contre la fraude. La plateforme doit couvrir l'importation et la préparation des transactions, leur analyse par des méthodes d'intelligence artificielle, l'exploration des relations entre comptes et de leur évolution dans le temps, la génération et le suivi des alertes, la notification du client concerné et l'assistance à l'investigation par un agent conversationnel.
+
+\subsection{Enjeux de la détection de fraude}
+
+La détection des fraudes bancaires est rendue difficile par la conjonction de plusieurs facteurs. Le volume des transactions interdit tout examen manuel exhaustif, tandis que la rareté des fraudes crée un fort déséquilibre entre les classes et rend trompeuses les métriques usuelles. Les comportements évoluent au cours du temps et les mécanismes de fraude sont variés ; la complexité des relations entre comptes rend en outre les comportements coordonnés presque invisibles à l'échelle d'une transaction isolée. Enfin, la solution doit limiter les alertes injustifiées sans dégrader la capacité de détection, et produire des résultats compréhensibles et directement exploitables par les analystes. Les approches fondées uniquement sur les caractéristiques individuelles des transactions ne rendent pas compte des dépendances relationnelles et temporelles : la solution doit donc exploiter simultanément ces trois dimensions de l'information.
+
+\subsection{Objectifs spécifiques}
+
+Les objectifs spécifiques du projet se répartissent en six axes. Le tableau~\ref{tab:objectifs} indique, pour chacun, la section du rapport qui le traite.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Objectifs spécifiques du projet et sections correspondantes}
+  \label{tab:objectifs}
+  \begin{tabularx}{\textwidth}{@{}P{3.6cm} L P{1.9cm}@{}}
+    \toprule
+    \textbf{Axe} & \textbf{Objectifs} & \textbf{Section} \\
+    \midrule
+    Données & Choisir un jeu de données adapté, en étudier la structure et la qualité, analyser la distribution des fraudes et concevoir la chaîne de préparation & \ref{ch:donnees}, \ref{sec:integrite} \\
+    Détection intelligente & Comparer les approches d'IA, justifier la méthode retenue, produire un score de risque et analyser les limites & \ref{ch:detection} \\
+    Graphes transactionnels & Représenter comptes et transactions sous forme de graphe, extraire des indicateurs structurels et identifier les configurations inhabituelles & \ref{ch:graphes} \\
+    Analyse temporelle & Exploiter la chronologie, suivre l'évolution du comportement des comptes et détecter les séquences de transferts suspectes & \ref{ch:temporel} \\
+    Assistance conversationnelle & Permettre l'interrogation en langage naturel et fournir des explications contextualisées, cohérentes et traçables & \ref{ch:assistant} \\
+    Intégration applicative & Concevoir une architecture modulaire, intégrer les composants dans une application web et assurer le suivi des alertes & \ref{ch:archi}, \ref{ch:conception}, \ref{ch:dashboard} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Périmètre du présent rapport}
+
+Ce rapport couvre l'analyse du besoin, l'étude des données, la conception de l'architecture et des modules, la réalisation d'un prototype fonctionnel et l'évaluation des modèles de détection (section~\ref{sec:resultats}). Le prototype comprend quatre rôles aux droits distincts, dont un responsable de la cellule doté d'un écran de pilotage, un espace client permettant de contester une alerte, un registre des entraînements du modèle, la persistance des alertes et des notifications, le renouvellement automatique des sessions et une suite de tests automatisés (sections~\ref{ch:acteurs}, \ref{sec:suivi} et~\ref{sec:tests-auto}). Restent à réaliser l'intégration d'un modèle de langage dans l'assistant, l'envoi effectif des notifications, les graphes temporels et les vérifications de l'assistant définies à la section~\ref{ch:tests}.
+
+\section{État de l'art et étude de l'existant}\label{ch:etat}
+
+Cette section situe le projet dans la littérature. Elle présente successivement les formes de fraude visées, l'apport de l'apprentissage automatique, l'analyse de graphes, puis les assistants conversationnels, avant de positionner la solution proposée.
+
+\subsection{Fraude bancaire et blanchiment d'argent}
+
+La fraude bancaire recouvre l'ensemble des opérations menées dans le but d'obtenir illégitimement des fonds ou de dissimuler leur origine. On distingue habituellement la fraude transactionnelle, qui consiste à réaliser des opérations non autorisées (prise de contrôle d'un compte, vidage de solde), du blanchiment d'argent, qui vise à donner une apparence légitime à des fonds d'origine illicite. Une revue classique des méthodes statistiques de détection de fraude est proposée par Bolton et Hand~\cite{bolton2002} ; Phua et al.~\cite{phua2010} en dressent un panorama fondé sur la fouille de données.
+
+Le blanchiment est classiquement décrit en trois étapes : le placement, l'empilement (\textit{layering}) et l'intégration. L'étape d'empilement multiplie les transferts entre comptes afin de brouiller la trace des fonds, souvent par l'intermédiaire de comptes dits «~mules~». Les structures recherchées dans ce projet (cycles, redistribution, concentration et comptes de transit) sont des manifestations de cette étape : elles ne sont visibles qu'en considérant les relations entre comptes et leur enchaînement dans le temps.
+
+\subsection{Apprentissage automatique pour la détection de fraude}
+
+\subsubsection{Approches à base de règles}
+
+Les systèmes historiques reposent sur des règles métier explicites (seuils de montant, listes de surveillance, fenêtres de fréquence). Ils sont simples à expliquer et à auditer, mais rigides : les fraudeurs apprennent à rester sous les seuils, et chaque nouveau schéma impose l'écriture manuelle d'une nouvelle règle. Ils constituent néanmoins une référence utile pour évaluer les approches apprenantes.
+
+\subsubsection{Apprentissage supervisé}
+
+Lorsque des transactions étiquetées sont disponibles, l'apprentissage supervisé constitue l'approche de référence. Les méthodes d'ensemble par arbres de décision à gradient boosté, telles que XGBoost~\cite{chen2016} et LightGBM~\cite{ke2017}, sont particulièrement adaptées aux données tabulaires : elles gèrent des variables hétérogènes, capturent des interactions non linéaires et s'entraînent efficacement sur de grands volumes.
+
+\subsubsection{Détection d'anomalies}
+
+Lorsque les étiquettes sont rares ou absentes, la détection d'anomalies identifie les observations qui s'écartent du comportement majoritaire. L'\textit{Isolation Forest}~\cite{liu2008} isole les points atypiques par partitionnements aléatoires successifs : plus un point est isolé rapidement, plus il est considéré comme anormal. Cette approche complète utilement un modèle supervisé, car elle peut signaler des comportements inédits, au prix d'un taux de faux positifs plus élevé.
+
+\subsubsection{Déséquilibre des classes et évaluation}
+
+Les fraudes représentent une fraction infime des transactions, ce qui conduit les modèles à négliger la classe minoritaire. Deux familles de réponses sont courantes : la pondération des classes et le rééchantillonnage, dont la méthode SMOTE~\cite{chawla2002}, qui synthétise de nouveaux exemples de la classe minoritaire. L'évaluation doit en outre éviter l'exactitude, trompeuse en régime déséquilibré. Saito et Rehmsmeier~\cite{saito2015} montrent que la courbe précision-rappel est plus informative que la courbe ROC dans ce contexte, ce qui justifie le recours à l'AUC-PR, au rappel et au F1-score.
+
+\subsection{Analyse de graphes et graphes temporels}
+
+Une transaction relie deux comptes ; l'ensemble des transactions forme naturellement un graphe orienté dont les nœuds sont les comptes. Cette représentation permet de calculer des indicateurs structurels : degrés entrant et sortant, centralité d'intermédiarité~\cite{brandes2001}, PageRank~\cite{page1999}, composantes connexes, cycles. Ces indicateurs mettent en évidence des rôles (collecteur, redistributeur, compte de transit) que l'analyse isolée d'une transaction ne révèle pas.
+
+Les réseaux de neurones sur graphes (GNN), dont les réseaux convolutifs sur graphes de Kipf et Welling~\cite{kipf2017}, apprennent directement des représentations de nœuds à partir de la structure du réseau. Weber et al.~\cite{weber2019} les ont appliqués à la détection d'activités illicites sur un graphe de transactions Bitcoin, illustrant l'intérêt de l'approche relationnelle pour la lutte contre le blanchiment. Leur mise en œuvre est toutefois plus exigeante en données, en calcul et en explicabilité.
+
+La dimension temporelle ajoute une contrainte supplémentaire. Un graphe statique agrège toutes les opérations sans tenir compte de leur ordre et peut ainsi faire apparaître des cycles qui n'ont jamais existé chronologiquement. Le recours à une succession de graphes datés $G(t_1), \ldots, G(t_n)$, dans lesquels une arête n'est visible qu'à partir de sa date, permet de respecter la causalité et d'éviter l'usage d'informations futures lors de la décision.
+
+\subsection{Assistants conversationnels et explicabilité}
+
+Les grands modèles de langage (LLM) permettent d'interroger des données en langage naturel, mais ils peuvent produire des affirmations non fondées lorsqu'ils répondent à partir de leurs seules connaissances internes. La génération augmentée par récupération (RAG)~\cite{lewis2020} et l'appel d'outils applicatifs contrôlés limitent ce risque en ancrant chaque réponse dans des données effectivement consultées. Par ailleurs, les méthodes d'explicabilité telles que SHAP~\cite{lundberg2017} attribuent à chaque variable sa contribution à une prédiction ; combinées à un assistant, elles permettent de restituer à l'analyste, dans un langage simple, les raisons d'un signalement.
+
+\subsection{Synthèse comparative et positionnement}
+
+Le tableau~\ref{tab:etat} compare qualitativement les approches présentées selon quatre critères : prise en compte des relations entre comptes, prise en compte du temps, interprétabilité et besoin d'étiquettes.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Comparaison qualitative des approches de détection}
+  \label{tab:etat}
+  \begin{tabularx}{\textwidth}{@{}P{2.9cm} C C C C@{}}
+    \toprule
+    \textbf{Approche} & \textbf{Relations entre comptes} & \textbf{Dimension temporelle} & \textbf{Interprétabilité} & \textbf{Étiquettes requises} \\
+    \midrule
+    Règles métier & Non & Limitée (seuils, fenêtres) & Élevée & Non \\
+    Apprentissage supervisé tabulaire & Indirecte (variables dérivées) & Indirecte & Moyenne & Oui \\
+    Détection d'anomalies & Indirecte & Indirecte & Faible à moyenne & Non \\
+    Analyse de graphes statiques & Oui & Non & Moyenne & Non (motifs) \\
+    Approche retenue & Oui & Oui (graphes datés) & Élevée (motifs et explications) & Oui (modèle supervisé) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Ce tableau résulte d'une appréciation qualitative fondée sur la littérature citée ; il ne s'agit pas d'une comparaison expérimentale. Il montre qu'aucune approche prise isolément ne couvre l'ensemble des critères. Le projet retient donc une architecture hybride, qui associe un modèle supervisé, complété à terme par un détecteur d'anomalies, une analyse de graphes datés pour les structures suspectes, et un assistant conversationnel fondé sur des outils contrôlés pour restituer les motifs des alertes en langage naturel.
+
+\section{Jeu de données PaySim}\label{ch:donnees}
+
+\subsection{Choix du jeu de données}
+
+Le cahier des charges impose un jeu de données public, autorisé ou synthétique, comportant autant que possible des identifiants de transactions, des informations sur les comptes, des montants, des types d'opérations, des informations temporelles, les relations émetteur--bénéficiaire et des étiquettes de fraude. Le jeu de données PaySim, cité comme source indicative dans le cahier des charges, satisfait ces critères et a été retenu après vérification de son contenu.
+
+\subsection{Présentation du dataset PaySim}
+
+PaySim est un simulateur de transactions financières mobiles construit à partir de données réelles anonymisées d'un service de \textit{mobile money} opérant en Afrique. Conçu par Lopez-Rojas, Elmir et Axelsson~\cite{lopez2016} pour la recherche en détection de fraudes, il intègre des étiquettes de fraude permettant l'apprentissage supervisé. Le jeu de données est mis à disposition sur la plateforme Kaggle~\cite{kaggle_paysim} et représente un mois d'activité simulée, soit 744 pas de temps (1~pas = 1~heure). Son caractère synthétique écarte par construction tout risque d'exposition de données bancaires personnelles réelles, conformément à l'exigence de confidentialité du cahier des charges.
+
+\subsection{Structure des données}
+
+Le fichier CSV comprend 6\,362\,620 lignes et 11 colonnes, détaillées dans le tableau~\ref{tab:paysim}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Structure du dataset PaySim et rôle de chaque colonne}
+  \label{tab:paysim}
+  \begin{tabularx}{\textwidth}{@{}P{2.9cm} P{1.5cm} L P{3.0cm}@{}}
+    \toprule
+    \textbf{Colonne} & \textbf{Type} & \textbf{Description} & \textbf{Rôle dans le projet} \\
+    \midrule
+    \texttt{step} & Entier & Pas temporel (1~pas = 1~heure, sur 744 pas) & Dimension temporelle $G(t)$ \\
+    \texttt{type} & Catégorie & \texttt{CASH\_IN}, \texttt{CASH\_OUT}, \texttt{DEBIT}, \texttt{PAYMENT}, \texttt{TRANSFER} & Variable ML, filtrage \\
+    \texttt{amount} & Réel & Montant de la transaction & Variable ML, scoring \\
+    \texttt{nameOrig} & Chaîne & Identifiant du compte émetteur (préfixe C) & Nœud source du graphe \\
+    \texttt{oldbalanceOrg} & Réel & Solde de l'émetteur avant la transaction & Variable ML (sous réserve) \\
+    \texttt{newbalanceOrig} & Réel & Solde de l'émetteur après la transaction & Contrôle de cohérence \\
+    \texttt{nameDest} & Chaîne & Identifiant du compte destinataire (C = client, M = marchand) & Nœud destination du graphe \\
+    \texttt{oldbalanceDest} & Réel & Solde du destinataire avant la transaction & Variable ML (sous réserve) \\
+    \texttt{newbalanceDest} & Réel & Solde du destinataire après la transaction & Contrôle de cohérence \\
+    \texttt{isFraud} & Binaire & Étiquette : 1~=~frauduleux, 0~=~normal & Variable cible (supervisé) \\
+    \texttt{isFlaggedFraud} & Binaire & Règle métier : \texttt{TRANSFER} de plus de 200\,000 & Référence de comparaison \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\textbf{Remarque sur les colonnes de solde.} La documentation du jeu de données~\cite{kaggle_paysim} précise que les transactions détectées comme frauduleuses sont annulées dans la simulation. Les colonnes de solde, en particulier les soldes postérieurs à l'opération (\texttt{newbalanceOrig}, \texttt{newbalanceDest}), peuvent donc refléter cette annulation et laisser fuiter l'étiquette vers les variables explicatives. Ce risque est pris en compte dans le protocole d'évaluation (section~\ref{ch:detection}) : les performances ont été mesurées avec et sans les variables dérivées des soldes (section~\ref{sec:resultats}).
+
+\subsection{Justification du choix}
+
+Le tableau~\ref{tab:adequation} met en regard les critères du cahier des charges et le contenu de PaySim.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Adéquation du dataset PaySim avec les exigences du cahier des charges}
+  \label{tab:adequation}
+  \begin{tabularx}{\textwidth}{@{}P{5.2cm} L@{}}
+    \toprule
+    \textbf{Critère du cahier des charges} & \textbf{Disponibilité dans PaySim} \\
+    \midrule
+    Identifiants de transactions & Absent du fichier : un identifiant technique unique (\texttt{transaction\_id}) est attribué à chaque ligne lors de l'importation \\
+    Informations sur les comptes & \texttt{nameOrig}, \texttt{nameDest} (préfixe C = client, M = marchand) \\
+    Montants financiers & \texttt{amount} et soldes avant/après (4 colonnes) \\
+    Types d'opérations & 5 types distincts \\
+    Informations temporelles & \texttt{step} : 744 pas horaires (1 mois simulé) \\
+    Relations émetteur--bénéficiaire & \texttt{nameOrig} $\rightarrow$ \texttt{nameDest} pour chaque transaction \\
+    Étiquettes de fraude & \texttt{isFraud} (vérité terrain), \texttt{isFlaggedFraud} (règle métier) \\
+    Volume suffisant pour l'apprentissage & 6,36 millions de transactions, dont 8\,213 fraudes \\
+    Autorisation d'utilisation & Dataset public sur Kaggle, à citer selon les références indiquées par ses auteurs~\cite{lopez2016} \\
+    Construction du graphe $G = (V, E)$ & Comptes comme nœuds, transactions comme arêtes \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Le triplet (\texttt{nameOrig}, \texttt{nameDest}, \texttt{step}) ne peut pas servir de clé : deux transferts entre les mêmes comptes au cours du même pas temporel seraient confondus, alors que le cahier des charges exige de distinguer plusieurs transactions effectuées entre les mêmes comptes. D'où le recours à un identifiant technique.
+
+\section{Analyse exploratoire des données}\label{sec:eda}
+
+L'analyse exploratoire caractérise le volume, la répartition des types d'opérations, la proportion de fraudes, la distribution des montants et les limites du jeu de données. Ses conclusions orientent directement les choix de modélisation.
+
+\subsection{Répartition des types d'opérations et des fraudes}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Répartition des transactions et des fraudes par type d'opération}
+  \label{tab:eda-types}
+  \begin{tabularx}{\textwidth}{@{}L r r r r@{}}
+    \toprule
+    \textbf{Type} & \textbf{Transactions} & \textbf{Part} & \textbf{Fraudes} & \textbf{Taux de fraude} \\
+    \midrule
+    \texttt{CASH\_OUT} & 2\,237\,500 & 35,2~\% & 4\,116 & 0,18~\% \\
+    \texttt{PAYMENT}   & 2\,151\,495 & 33,8~\% & 0 & 0~\% \\
+    \texttt{CASH\_IN}  & 1\,399\,284 & 22,0~\% & 0 & 0~\% \\
+    \texttt{TRANSFER}  & 532\,909 & 8,4~\% & 4\,097 & 0,77~\% \\
+    \texttt{DEBIT}     & 41\,432 & 0,7~\% & 0 & 0~\% \\
+    \midrule
+    \textbf{Total}     & \textbf{6\,362\,620} & \textbf{100~\%} & \textbf{8\,213} & \textbf{0,13~\%} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Trois constats se dégagent du tableau~\ref{tab:eda-types}. Le premier est un \textbf{déséquilibre extrême} : les fraudes représentent 0,13~\% des transactions, soit environ une transaction sur 775. Un modèle qui prédirait systématiquement «~normal~» atteindrait ainsi une exactitude de 99,87~\% tout en étant inutile, ce qui confirme le choix de métriques fondées sur la précision et le rappel. Le deuxième est la \textbf{concentration des fraudes sur deux types} : toutes les fraudes sont de type \texttt{TRANSFER} ou \texttt{CASH\_OUT}, ce qui correspond au schéma simulé «~transfert vers un compte mule, puis retrait~». Le modèle supervisé est donc entraîné sur ce périmètre de 2,77 millions de transactions, les autres types étant classés à risque faible par construction. Le troisième est la \textbf{faiblesse de la règle métier} : la règle \texttt{isFlaggedFraud} ne signale que 16 transactions, soit environ 0,2~\% des fraudes ; elle constitue une référence de comparaison volontairement simple, que tout modèle doit dépasser nettement.
+
+\subsection{Distribution des montants}
+
+La distribution des montants est très asymétrique : la moyenne (environ 180\,000) est plus de deux fois supérieure à la médiane (environ 75\,000), et le montant maximal dépasse 92 millions. Une transformation logarithmique du montant est donc retenue pour les analyses statistiques et pour les modèles sensibles à l'échelle.
+
+% Figures à insérer à partir du notebook d'analyse exploratoire :
+%   - histogramme de log(amount) par classe (fraude / normale) ;
+%   - nombre de transactions et de fraudes par pas temporel (step).
+
+\subsection{Incohérences et limites du jeu de données}
+
+L'analyse fait également apparaître plusieurs limites dont la plateforme doit tenir compte. On observe d'abord des \textbf{incohérences de soldes} : pour une part importante des transactions, l'écart entre solde avant et solde après ne correspond pas au montant, et de nombreuses transactions frauduleuses présentent des soldes destinataires nuls avant et après l'opération. Ces incohérences sont détectées par le module de contrôle qualité et conservées comme indicateurs, mais elles imposent l'analyse de sensibilité décrite à la section~\ref{sec:integrite}. Ensuite, les \textbf{comptes marchands}, de préfixe M, n'ont pas de soldes renseignés, si bien que les variables de solde ne sont pas significatives pour les paiements. Enfin, la \textbf{réutilisation des comptes émetteurs est faible} : la très grande majorité d'entre eux n'apparaît qu'une seule fois dans le fichier. Le graphe brut est donc très peu dense et contient peu de structures relationnelles complexes ; les analyses relationnelles reposent principalement sur l'agrégation côté destinataire (concentration des transferts), tandis que les schémas plus riches (cycles, chaînes) sont vérifiés sur des jeux de test synthétiques dans lesquels ils sont injectés (section~\ref{ch:tests}).
+
+\section{Préparation et intégrité des données}\label{sec:integrite}
+
+Les traitements sont documentés et versionnés afin de pouvoir être réexécutés et vérifiés, et quatre précautions sont retenues conformément aux exigences d'intégrité du cahier des charges. La première est une \textbf{séparation chronologique} : le découpage entre apprentissage, validation et test suit l'ordre des pas temporels et non un tirage aléatoire, afin de reproduire les conditions réelles d'exploitation. La deuxième est l'\textbf{exclusion de la règle de référence} : la colonne \texttt{isFlaggedFraud}, résultat d'une règle métier, sert de référence de comparaison et n'est donc pas utilisée comme variable explicative. La troisième est une \textbf{contrainte temporelle sur les variables de graphe} : les caractéristiques relationnelles associées à une transaction au pas $t$ sont calculées uniquement sur le sous-graphe $G(t' \leq t)$, afin qu'aucune information future n'intervienne dans la décision. La quatrième est une \textbf{analyse de sensibilité aux variables de solde} : en raison du risque de fuite évoqué à la section~\ref{ch:donnees}, les modèles ont été évalués avec et sans les variables dérivées des soldes, et l'écart de performance est reporté à la section~\ref{sec:resultats}.
+
+\section*{Conclusion}
+\addcontentsline{toc}{section}{Conclusion}
+
+Ce chapitre a permis de poser les fondations du projet. L'étude du cadre et des enjeux a montré que la détection de fraude ne peut se limiter à l'examen individuel des transactions et doit exploiter conjointement leurs caractéristiques propres, les relations entre comptes et leur chronologie. L'état de l'art a confirmé qu'aucune approche isolée ne réunit performance, prise en compte des relations et du temps, et interprétabilité, ce qui justifie l'architecture hybride retenue, associant apprentissage supervisé, détection d'anomalies, graphes datés et assistant conversationnel. L'analyse exploratoire du jeu de données PaySim a enfin mis en évidence un déséquilibre extrême des classes, la concentration des fraudes sur les types \texttt{TRANSFER} et \texttt{CASH\_OUT} et plusieurs limites, notamment des incohérences de soldes et un graphe peu dense, qui orientent les choix de modélisation et le protocole d'évaluation. Ces éléments constituent le socle de l'analyse des besoins et de la conception présentées dans le chapitre suivant.
+
+% =========================================================================
+%  CHAPITRE 2
+% =========================================================================
+\chapter{Analyse des besoins et conception du système}\label{chn:2}
+
+Une fois le problème et les données caractérisés, il convient de traduire le cahier des charges en besoins précis puis de définir l'organisation de la plateforme qui y répondra. Ce chapitre identifie d'abord les acteurs du système et la répartition de leurs droits d'accès, avant de formaliser les besoins fonctionnels, sous forme de modules et de fonctionnalités hiérarchisées, ainsi que les besoins non fonctionnels. Il présente ensuite l'architecture logicielle en couches et les choix technologiques qui la soutiennent. Il modélise enfin la plateforme au moyen des diagrammes UML de cas d'utilisation, de classes, de séquence et d'activité, et en déduit le modèle de données qui assure la persistance et la traçabilité des analyses.
+
+\section{Acteurs et gestion des accès}\label{ch:acteurs}
+
+La plateforme dispose d'un mécanisme d'authentification sécurisant l'accès aux fonctionnalités. Elle distingue quatre acteurs disposant chacun d'un compte : trois acteurs internes à la banque, l'administrateur, l'analyste et le responsable de la cellule fraude, et le client bancaire, qui n'accède qu'à un espace restreint à son propre compte.
+
+\subsection{Administrateur}
+
+L'administrateur assure l'exploitation technique de la plateforme. Il crée et gère les comptes utilisateurs et leurs rôles, supervise les sessions actives, les verrouillages et les jetons révoqués, configure les paramètres généraux (seuils et poids du score, canaux de notification), supervise l'importation des données et consulte le journal d'audit. Il ne prend aucune décision métier et n'accède à aucune donnée nominative : son écran d'accueil présente l'état de la plateforme et des volumes agrégés.
+
+\subsection{Analyste}
+
+L'analyste est l'utilisateur métier principal. Il exploite les résultats produits par les modules d'IA et prend les décisions d'investigation : consultation et filtrage des transactions, lancement de la détection, examen des scores de risque, exploration des graphes transactionnels et des analyses temporelles, traitement des alertes (ajout d'observations, mise à jour du statut) et interaction avec l'assistant conversationnel. Il peut s'attribuer un dossier libre, mais pas le confier à un autre analyste, et ne clôt pas un dossier contesté par le client.
+
+\subsection{Responsable de la cellule fraude}
+
+Le responsable encadre l'équipe d'analystes. Il dispose du même périmètre de données qu'un analyste, car il doit pouvoir rouvrir un dossier litigieux, et de trois activités qui lui sont propres : il pilote la charge de la cellule (répartition des dossiers, délais de traitement, dossiers en souffrance), réaffecte un dossier d'un analyste à un autre et clôt les dossiers contestés par les clients. L'écran de pilotage, qui affiche le rendement de chaque analyste, lui est réservé : l'ouvrir aux analystes reviendrait à publier un classement individuel au sein de l'équipe.
+
+\subsection{Client bancaire}
+
+Le client bancaire est le titulaire d'un compte surveillé. Il reçoit les notifications de sécurité, qui l'informent qu'une opération présente un risque de fraude sans que cette suspicion constitue une fraude confirmée. Il dispose en outre d'un compte utilisateur rattaché à son compte bancaire, qui lui ouvre un espace restreint : il y consulte ses propres opérations et les alertes qui les concernent, et peut répondre à chacune d'elles en reconnaissant l'opération ou en la contestant. Cette réponse apporte une information de terrain que le modèle ne peut pas produire ; une contestation est donc remontée en priorité aux analystes (section~\ref{sec:suivi}). Le client ne voit jamais les données d'un autre compte ni les statistiques globales de la plateforme, et ne peut modifier aucune autre information de l'alerte que sa propre réponse. En cas d'oubli, il peut réinitialiser lui-même son mot de passe au moyen d'un code à six chiffres à usage unique. Cette procédure lui est réservée : les comptes internes, qui donnent accès aux données de tous les clients, sont réinitialisés par l'administrateur, qui en laisse la trace dans le journal d'audit. Des comptes et des coordonnées fictifs sont utilisés en démonstration ; aucune donnée bancaire réelle n'est transmise.
+
+\subsection{Matrice des droits d'accès}
+
+Le tableau~\ref{tab:droits} formalise la répartition des droits entre les acteurs.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Matrice des droits d'accès par acteur}
+  \label{tab:droits}
+  \begin{tabularx}{\textwidth}{@{}P{5.0cm} C C C C@{}}
+    \toprule
+    \textbf{Fonctionnalité} & \textbf{Admin.} & \textbf{Analyste} & \textbf{Responsable} & \textbf{Client} \\
+    \midrule
+    Gestion des comptes utilisateurs et des rôles & Oui & Non & Non & Non \\
+    Sessions, verrouillages et jetons révoqués & Oui & Non & Non & Non \\
+    Importation de données CSV & Oui & Non & Non & Non \\
+    Configuration des paramètres (seuils, poids, canaux) & Oui & Non & Non & Non \\
+    Journal d'audit (consultation, intégrité, purge) & Oui & Non & Non & Non \\
+    Statistiques globales agrégées & Oui & Oui & Oui & Non \\
+    Transactions et alertes nominatives & Non & Oui & Oui & Non \\
+    Lancement de la détection, scores et prédictions & Non & Oui & Oui & Non \\
+    Graphe, analyse temporelle et explicabilité & Non & Oui & Oui & Non \\
+    Suivi des entraînements du modèle & Non & Oui & Oui & Non \\
+    Assistant conversationnel IA & Non & Oui & Oui & Non \\
+    Instruction d'un dossier (commentaire, statut, attribution à soi) & Non & Oui & Oui & Non \\
+    Réaffectation d'un dossier à un autre analyste & Non & Non & Oui & Non \\
+    Clôture d'un dossier contesté par le client & Non & Non & Oui & Non \\
+    Pilotage de la cellule (charge, délais, dossiers en souffrance) & Non & Non & Oui & Non \\
+    Consultation de ses propres opérations et alertes & Non & Non & Non & Oui \\
+    Réponse à une alerte (reconnaître ou contester) & Non & Non & Non & Oui \\
+    Réinitialisation de son mot de passe par un code & Non & Non & Non & Oui \\
+    Réception d'une notification de suspicion & Non & Non & Non & Oui \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Cette répartition repose sur un principe de séparation des pouvoirs. L'administrateur exploite la plateforme mais n'accède à aucune donnée nominative : il ne dispose que des agrégats et de la description du modèle. Un administrateur capable à la fois de lire toutes les transactions et de purger le journal d'audit pourrait effacer la trace de ce qu'il a consulté ; ses tentatives d'accès aux données sont donc refusées et journalisées. L'analyste instruit les dossiers ; le responsable les répartit et arbitre les contestations, qu'aucun analyste ne tranche sur sa propre décision. L'application distingue pour cela deux couches d'autorisation : qui voit un écran, et qui peut y agir. Le client, enfin, n'agit que sur son propre compte : l'API ne lui renvoie que ses opérations et ses alertes, et refuse toute modification autre que sa réponse. Les droits sont vérifiés côté serveur, à chaque requête, et non simplement masqués dans l'interface.
+
+\section{Besoins fonctionnels}\label{ch:spec}
+
+\subsection{Modules fonctionnels}
+
+L'analyse du cahier des charges conduit à organiser la plateforme en huit modules fonctionnels (tableau~\ref{tab:modules}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Modules fonctionnels de la plateforme}
+  \label{tab:modules}
+  \begin{tabularx}{\textwidth}{@{}P{0.9cm} P{4.2cm} L@{}}
+    \toprule
+    \textbf{\#} & \textbf{Module} & \textbf{Fonctions principales} \\
+    \midrule
+    M1 & Gestion des utilisateurs et des accès & Authentification, attribution des rôles (administrateur / analyste / responsable / client), contrôle des autorisations par profil et par action \\
+    M2 & Gestion et préparation des données & Importation CSV, contrôle qualité, prétraitement, construction des variables, consultation filtrée \\
+    M3 & Détection intelligente des fraudes & Modèle supervisé et détection d'anomalies, score de risque, comparaison et interprétation des modèles \\
+    M4 & Analyse des graphes transactionnels & Construction de $G = (V, E)$, indicateurs structurels, détection de structures suspectes \\
+    M5 & Analyse temporelle & Graphes datés $G(t_1)\ldots G(t_n)$, fréquence, transferts successifs rapprochés, ruptures de comportement \\
+    M6 & Scoring, alertes et notification & Consolidation multi-sources, niveaux de risque, cycle de vie des alertes, notification et réponse du client \\
+    M7 & Assistant conversationnel IA & Interrogation en langage naturel, explications contextualisées, synthèse des alertes \\
+    M8 & Tableau de bord, pilotage et visualisation & Indicateurs clés, courbes temporelles, graphes interactifs, tableaux filtrables, pilotage de la charge de la cellule \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Fonctionnalités et priorités}
+
+Les modules se décomposent en dix-huit fonctionnalités, numérotées F1 à F18 et hiérarchisées selon deux niveaux de priorité : \textit{haute} pour les fonctionnalités indispensables à la démonstration de bout en bout exigée par le cahier des charges, \textit{moyenne} pour celles qui l'enrichissent.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Fonctionnalités de la plateforme et priorités}
+  \label{tab:fonctions}
+  \begin{tabularx}{\textwidth}{@{}P{0.9cm} L P{1.4cm} P{1.6cm} P{1.6cm}@{}}
+    \toprule
+    \textbf{Réf.} & \textbf{Fonctionnalité} & \textbf{Module} & \textbf{Acteur} & \textbf{Priorité} \\
+    \midrule
+    F1  & S'authentifier et accéder aux fonctions autorisées par son profil & M1 & Tous & Haute \\
+    F2  & Gérer les utilisateurs et attribuer les rôles & M1 & Admin. & Moyenne \\
+    F3  & Importer un fichier CSV et contrôler sa qualité & M2 & Admin. & Haute \\
+    F4  & Prétraiter les données et construire les variables & M2 & Système & Haute \\
+    F5  & Consulter, rechercher, filtrer et trier les transactions & M2 & Analyste & Haute \\
+    F6  & Détecter les transactions suspectes et produire un score de risque & M3 & Analyste & Haute \\
+    F7  & Comparer et interpréter les modèles de détection & M3 & Analyste & Moyenne \\
+    F8  & Construire et explorer le graphe transactionnel & M4 & Analyste & Haute \\
+    F9  & Identifier les structures relationnelles suspectes & M4 & Système & Haute \\
+    F10 & Analyser l'évolution temporelle d'un compte sur une période & M5 & Analyste & Haute \\
+    F11 & Consolider le score et générer les alertes & M6 & Système & Haute \\
+    F12 & Suivre et traiter les alertes, notifier le client & M6 & Analyste & Haute \\
+    F13 & Interroger l'assistant conversationnel & M7 & Analyste & Haute \\
+    F14 & Consulter le tableau de bord et les statistiques & M8 & Internes & Moyenne \\
+    F15 & Consulter ses opérations et ses alertes, contester une opération & M6 & Client & Haute \\
+    F16 & Piloter la charge de la cellule, réaffecter un dossier, clore une contestation & M8 & Respons. & Haute \\
+    F17 & Suivre et comparer les entraînements du modèle & M3 & Analyste & Moyenne \\
+    F18 & Réinitialiser son mot de passe par un code à usage unique & M1 & Client & Moyenne \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Module de gestion et de préparation des données}\label{sec:donnees-mod}
+
+Ce module assure l'acquisition, le contrôle, l'organisation et la préparation des données, au travers de quatre fonctions. L'\textbf{importation}, réservée à l'administrateur et journalisée, charge des fichiers CSV comportant les comptes émetteur et bénéficiaire, le montant, le type d'opération, un indicateur temporel, les soldes associés et, lorsqu'elle est disponible, une étiquette de fraude ; un identifiant unique est attribué à chaque transaction. La \textbf{vérification de la qualité} contrôle la présence et le typage des colonnes, les valeurs manquantes, les doublons, les montants négatifs et les incohérences entre soldes avant et après ; un fichier non conforme est rejeté avec un rapport d'erreurs. La \textbf{préparation} encode le type d'opération, applique une transformation logarithmique aux montants, calcule les écarts de solde, construit les variables relationnelles et temporelles, puis sépare chronologiquement les jeux d'apprentissage et de test ; ces traitements sont regroupés dans un paquet dédié afin d'être reproductibles. La \textbf{consultation}, enfin, permet de visualiser, rechercher, filtrer (par type, montant, niveau de risque ou compte) et trier les transactions, d'en afficher le détail et d'identifier les comptes associés ; elle est illustrée à la section~\ref{ch:dashboard}.
+
+\section{Besoins non fonctionnels}\label{ch:nonfonc}
+
+Le cahier des charges définit six familles d'exigences non fonctionnelles. Les dispositions retenues pour chacune sont présentées ci-après.
+
+\subsection{Sécurité}
+
+L'authentification repose sur des jetons JWT et sur le hachage bcrypt des mots de passe. Les droits d'accès sont vérifiés par l'API à chaque requête, conformément à la matrice du tableau~\ref{tab:droits}. Les données reçues sont validées par des schémas typés, les communications doivent être chiffrées en production, derrière une terminaison TLS (HTTPS), la démonstration locale fonctionnant en HTTP, et les opérations importantes (connexion, consultation de données nominatives, modification d'une alerte, changement de rôle ou de mot de passe) sont journalisées. Le journal d'audit, dont chaque entrée est chaînée à la précédente par une empreinte, est purgé automatiquement au-delà d'une durée de rétention configurable, quatre-vingt-dix jours par défaut ; la purge est elle-même consignée. Le jeton d'accès a une durée de vie courte, de quinze minutes ; il est renouvelé de manière transparente au moyen d'un jeton de rafraîchissement à usage unique, dont chaque utilisation invalide le précédent, de sorte qu'une session reste active sans que la fenêtre d'exploitation d'un jeton dérobé s'allonge. La déconnexion révoque tous les jetons de rafraîchissement du compte, et la désactivation d'un compte, un changement de rôle ou de mot de passe révoquent l'ensemble de ses jetons : le rôle et l'état du compte sont relus dans le registre à chaque requête, et non tirés du jeton. Toute requête d'écriture doit en outre présenter un jeton anti-CSRF, qui empêche un site tiers de déclencher une action au nom d'un utilisateur connecté. Enfin, l'autorisation porte sur l'action et non sur le seul écran : réaffecter un dossier ou clore une contestation est réservé au responsable, et l'administrateur, qui exploite la plateforme, ne lit aucune donnée nominative. Ces mécanismes ont été éprouvés par un audit mené contre l'API en service. Il a conduit à signer le jeton anti-CSRF par un HMAC, pour qu'une valeur inventée soit refusée, à rendre la vérification de la connexion de durée constante, pour qu'un compte inexistant ne se trahisse plus au chronomètre, et à refuser proprement les mots de passe au-delà des 72 octets que traite bcrypt, qui faisaient répondre une erreur serveur. Les en-têtes de sécurité (politique de sécurité du contenu, interdiction d'affichage dans un cadre tiers, HSTS en production) sont présentés dans la supervision par la protection qu'ils assurent.
+
+\subsection{Confidentialité}
+
+Les développements et les tests sont réalisés exclusivement sur le jeu de données synthétique PaySim et sur des données simulées. Les coordonnées utilisées pour les notifications sont fictives. Lorsqu'un modèle de langage externe est utilisé par l'assistant, seules les informations strictement nécessaires à la réponse lui sont transmises, et aucune donnée bancaire personnelle réelle ne quitte la plateforme.
+
+\subsection{Fiabilité}
+
+Les erreurs sont traitées explicitement à chaque couche et remontées à l'utilisateur sous une forme compréhensible. Les contrôles de cohérence portent sur les fichiers importés et sur les soldes. Les alertes et la trace de leurs modifications, consignée dans le journal d'audit, sont persistées, et chaque traitement est identifiable par la version du modèle et son horodatage, ce qui permet de reconstituer le suivi d'une alerte.
+
+\subsection{Performance}
+
+Les traitements sur plusieurs millions de lignes sont vectorisés avec pandas et numpy, et les prédictions s'effectuent par lots. Les modèles sont chargés une seule fois au démarrage. Pour éviter la saturation de l'interface, la visualisation du graphe s'applique à un sous-graphe filtré autour du compte ou de l'alerte sélectionnés, et les tableaux sont paginés.
+
+\subsection{Ergonomie}
+
+L'interface adopte une navigation unique entre les transactions, les alertes, le graphe et l'assistant ; chaque élément (transaction, compte, alerte) est accessible en un clic depuis les autres vues. Une palette de couleurs stable code le niveau de risque dans tous les écrans, et les filtres de période sont communs aux différentes pages.
+
+\subsection{Maintenabilité}
+
+Le code est organisé en paquets correspondant aux couches de l'architecture, documenté et versionné sous Git. Les dépendances sont déclarées dans \texttt{requirements.txt}, et les procédures d'installation et d'exécution sont décrites afin d'être reproductibles. Une suite de tests automatisés couvre la sécurité, le contrôle d'accès et les fonctions métier ; elle est exécutée à chaque modification du code par un service d'intégration continue (section~\ref{sec:tests-auto}).
+
+\section{Architecture logicielle}\label{ch:archi}
+
+\subsection{Choix technologiques}
+
+Le cahier des charges laisse libre le choix des bibliothèques, frameworks, modèles d'IA, outils de visualisation et solutions de stockage, sous réserve de leur compatibilité avec les objectifs du projet et les ressources disponibles. L'écosystème Python a été retenu pour l'ensemble de la chaîne, ce qui évite les ruptures technologiques entre l'analyse de données, les modèles d'IA et l'application (tableau~\ref{tab:stack}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Choix technologiques et justification}
+  \label{tab:stack}
+  \begin{tabularx}{\textwidth}{@{}P{2.9cm} P{3.7cm} L@{}}
+    \toprule
+    \textbf{Domaine} & \textbf{Technologies retenues} & \textbf{Justification} \\
+    \midrule
+    Données et ETL & pandas, numpy, SQLite & Traitement vectorisé de plus de 6 millions de lignes ; stockage relationnel léger, sans serveur \\
+    Apprentissage automatique & scikit-learn, XGBoost, LightGBM & Performances de référence sur données tabulaires déséquilibrées \\
+    Détection d'anomalies (prévue) & Isolation Forest (scikit-learn) & Approche non supervisée, utilisable sans étiquettes ; pas encore intégrée au prototype \\
+    Déséquilibre des classes & Pondération des classes (XGBoost) & Correction du déséquilibre 0,13~\% / 99,87~\% sans créer de fraudes artificielles \\
+    Analyse de graphes & NetworkX & Multigraphe orienté, recherche de cycles, centralités \\
+    API backend & FastAPI, uvicorn & Performances asynchrones, validation des schémas, documentation OpenAPI automatique \\
+    Interface utilisateur & Streamlit ; React (Vite) & Écrans d'analyse en Python, pages multiples, thème personnalisé ; écran de connexion et réinitialisation du mot de passe \\
+    Visualisation & Plotly & Graphiques interactifs (zoom, survol, sélection), y compris le rendu du graphe de comptes \\
+    Assistant IA & LangChain et API d'un LLM & Orchestration d'outils contrôlés et RAG ; prototype à règles \\
+    Authentification & python-jose (JWT), passlib & Jetons signés, hachage bcrypt des mots de passe \\
+    Tests et intégration continue & pytest, GitHub Actions & Exécution automatique de la suite de tests à chaque modification du code \\
+    Explicabilité & SHAP & Contributions locales et globales des variables \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Organisation en couches}
+
+L'architecture suit un modèle en couches qui respecte la séparation des responsabilités exigée par le cahier des charges : accès aux données, traitements de préparation, composants d'IA, analyse des graphes, analyse temporelle, calcul des scores et des alertes, assistant conversationnel, services applicatifs et interface utilisateur (figure~\ref{fig:couches}). Chaque couche ne dépend que des couches inférieures et communique avec elles au travers d'interfaces définies.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    layer/.style={fill=#1, text=white, minimum width=13.6cm, text width=13.2cm, minimum height=1.0cm, align=center, font=\footnotesize, rounded corners=2pt},
+    halflayer/.style={fill=#1, text=white, minimum width=6.73cm, text width=6.4cm, minimum height=1.0cm, align=center, font=\footnotesize, rounded corners=2pt},
+  ]
+    \node[layer=arch1] at (0,0)     {\textbf{COUCHE PRÉSENTATION}\\Connexion React $\cdot$ Interface Streamlit $\cdot$ Tableau de bord $\cdot$ Graphe interactif $\cdot$ Assistant};
+    \node[layer=arch2] at (0,-1.12) {\textbf{COUCHE API ET SERVICES}\\FastAPI (REST) $\cdot$ Authentification JWT $\cdot$ Service de notification};
+    \node[layer=arch3] at (0,-2.24) {\textbf{COUCHE ASSISTANT IA}\\LangChain $\cdot$ LLM $\cdot$ RAG $\cdot$ Outils contrôlés};
+    \node[layer=arch4] at (0,-3.36) {\textbf{COUCHE SCORING ET ALERTES}\\Consolidation multi-sources $\cdot$ Faible / Modéré / Élevé $\cdot$ Cycle de vie des alertes};
+    \node[halflayer=arch5] at (-3.435,-4.48) {\textbf{COUCHE MODÈLES IA / ML}\\XGBoost $\cdot$ LightGBM $\cdot$ SHAP};
+    \node[halflayer=arch5] at (3.435,-4.48)  {\textbf{COUCHE GRAPHE ET TEMPOREL}\\NetworkX $\cdot$ graphes datés $\cdot$ pandas};
+    \node[layer=arch6] at (0,-5.60) {\textbf{COUCHE DONNÉES}\\pandas $\cdot$ numpy $\cdot$ SQLite $\cdot$ ETL $\cdot$ Construction des variables};
+    \draw[-{Stealth[length=2.5mm]}, thick, arch3] (7.15,-6.05) -- node[sloped, below, font=\scriptsize] {dépendances vers les couches inférieures} (7.15,0.45);
+  \end{tikzpicture}
+  \caption{Architecture en couches de la plateforme de détection de fraudes}
+  \label{fig:couches}
+\end{figure}
+
+\subsection{Intégration applicative}
+
+Les composants sont intégrés dans une application cohérente et non en une succession de notebooks indépendants : ceux-ci restent réservés à l'exploration, le code retenu étant ensuite porté dans les paquets de l'application. Les modèles entraînés sont sérialisés et chargés une seule fois au démarrage de l'API, de sorte qu'aucun réentraînement ne soit nécessaire pour produire une prédiction depuis l'interface. L'interface Streamlit consomme exclusivement les services exposés par l'API FastAPI, ce qui permet de faire évoluer séparément la présentation et les traitements.
+
+\section{Modélisation UML}\label{ch:conception}
+
+Cette section formalise l'analyse fonctionnelle au moyen des diagrammes UML exigés par le cahier des charges : cas d'utilisation, classes, séquence et activité.
+
+\subsection{Diagramme de cas d'utilisation}\label{sec:uc}
+
+La figure~\ref{fig:ucd} présente les interactions entre les acteurs et la plateforme. L'administrateur, l'analyste, le responsable de la cellule et le client bancaire sont des acteurs principaux : ils déclenchent les cas d'utilisation pour atteindre leurs objectifs. Le responsable est une spécialisation de l'analyste (relation de généralisation) : il hérite de ses cas d'utilisation et y ajoute le pilotage de la cellule, la réaffectation des dossiers et la clôture des dossiers contestés. Le client intervient aussi comme destinataire de la notification, qu'il ne déclenche pas. Il peut réinitialiser son mot de passe par un code à usage unique. Depuis son espace, il consulte ses opérations et ses alertes, et peut contester une opération ; ce cas étend la consultation (relation «~extend~»), puisqu'il n'a lieu que si le client ne reconnaît pas l'opération.
+
+Tous les cas d'utilisation déclenchés par un acteur ont pour précondition une authentification réussie («~S'authentifier~») ; l'association correspondante n'est représentée que pour les acteurs internes, afin d'alléger le diagramme. L'importation inclut systématiquement la vérification de la qualité des données (relation «~include~»). Le cas «~Notifier le client~» étend la détection (relation «~extend~») : il n'est déclenché automatiquement que lorsqu'une transaction atteint le niveau de risque élevé, sans intervention de l'analyste.
+
+\begin{figure}[H]
+  \centering
+  {\shorthandoff{:;!?}%
+  \resizebox{0.86\textwidth}{!}{%
+  \begin{tikzpicture}
+    % Frontière du système
+    \draw[umlline, rounded corners=4pt, fill=ucbg] (2.3,-4.75) rectangle (12.7,11.0);
+    \node[font=\small\bfseries, anchor=north] at (7.5,10.9) {Plateforme de détection de fraudes};
+
+    % Cas communs
+    \node[usecase] (auth) at (7.5,9.85) {S'authentifier};
+    \node[usecase] (dash) at (7.5,8.75) {Consulter le tableau\\de bord};
+
+    % Cas de l'analyste
+    \node[usecase] (tx)     at (4.75,7.0)  {Consulter les\\transactions};
+    \node[usecase] (graph)  at (4.75,5.85) {Explorer le graphe\\transactionnel};
+    \node[usecase] (temp)   at (4.75,4.7)  {Analyser l'évolution\\temporelle};
+    \node[usecase] (alert)  at (4.75,3.55) {Traiter les alertes};
+    \node[usecase] (chat)   at (4.75,2.4)  {Interroger\\l'assistant IA};
+    \node[usecase] (detect) at (4.75,1.25) {Lancer la détection};
+
+    % Cas de l'administrateur
+    \node[usecase] (import)  at (10.25,7.3)  {Importer des\\données CSV};
+    \node[usecase] (quality) at (10.25,5.9)  {Vérifier la qualité\\des données};
+    \node[usecase] (users)   at (10.25,4.7)  {Gérer les utilisateurs\\et les rôles};
+    \node[usecase] (config)  at (10.25,3.5)  {Configurer les\\paramètres};
+    \node[usecase] (logs)    at (10.25,2.3)  {Consulter les\\journaux d'activité};
+
+    % Cas du client
+    \node[usecase] (mesal)   at (10.25,1.15)  {Consulter ses\\opérations et alertes};
+    \node[usecase] (contest) at (10.25,-0.45) {Contester\\une opération};
+    \node[usecase] (reset)   at (10.6,-4.05)  {Réinitialiser son\\mot de passe};
+
+    % Cas du responsable
+    \node[usecase] (pilot) at (4.75,-0.25) {Piloter la charge\\de la cellule};
+    \node[usecase] (reaff) at (4.75,-1.45) {Réaffecter\\un dossier};
+    \node[usecase] (clore) at (4.75,-2.65) {Clore un dossier\\contesté};
+
+    % Cas déclenché par extension
+    \node[usecase] (notify) at (8.9,-2.85) {Notifier le client};
+
+    % Acteurs
+    \umlactor[left]{(1.4,5.9)}{analyste}{Analyste}
+    \umlactor[left]{(1.4,-1.75)}{resp}{Responsable}
+    \umlactor[right]{(13.6,6.6)}{admin}{Administrateur}
+    \umlactor[right]{(13.6,-0.6)}{client}{Client bancaire}
+
+    % Associations analyste
+    \foreach \uc in {tx, graph, temp, alert, chat, detect}
+      \draw[assoc] (analyste-r) -- (\uc.west);
+    \draw[assoc] (analyste-r) -- (auth.west);
+    \draw[assoc] (analyste-r) -- (dash.west);
+
+    % Responsable : generalisation de l'analyste et cas propres
+    \draw[umlline, -{Triangle[open, length=3mm, width=3mm]}] (1.4,-1.0) -- (1.4,5.65);
+    \foreach \uc in {pilot, reaff, clore}
+      \draw[assoc] (resp-r) -- (\uc.west);
+
+    % Associations administrateur
+    \foreach \uc in {import, users, config, logs}
+      \draw[assoc] (admin-l) -- (\uc.east);
+    \draw[assoc] (admin-l) -- (auth.east);
+    \draw[assoc] (admin-l) -- (dash.east);
+
+    % Associations client
+    \draw[assoc] (client-l) -- (mesal.east);
+    \draw[assoc] (client-l) -- (contest.east);
+    \draw[assoc] (client-l) -- (reset.east);
+    \draw[assoc] (notify.east) -- (client-l);
+
+    % Relations include / extend
+    \draw[dashed, umlline, -{Stealth[length=2mm]}] (import) -- node[right=1pt, font=\scriptsize] {«include»} (quality);
+    \draw[dashed, umlline, -{Stealth[length=2mm]}] (notify.north west) -- (detect.south east);
+    \node[font=\scriptsize, align=left, anchor=west, text=umlline] at (6.95,-0.95) {«extend»\\{}[risque élevé]};
+    \draw[dashed, umlline, -{Stealth[length=2mm]}] (contest.north) -- node[right=1pt, font=\scriptsize] {«extend»} (mesal.south);
+  \end{tikzpicture}}}
+  \caption{Diagramme de cas d'utilisation}
+  \label{fig:ucd}
+\end{figure}
+
+
+\subsection{Diagramme de classes}\label{sec:classes}
+
+Le diagramme de classes (figure~\ref{fig:classes}) modélise les principales entités du domaine et leurs relations. Les quatre profils spécialisent un utilisateur abstrait, dont le rôle détermine les écrans visibles et les actions permises ; le responsable spécialise à son tour l'analyste, dont il hérite les actions d'instruction, et y ajoute la réaffectation des dossiers et la clôture des contestations. Le client est rattaché à un compte bancaire ; sa réponse à une alerte est portée par l'attribut \texttt{reponseClient}, seul attribut de l'alerte qu'il soit autorisé à modifier. Une transaction est reliée à deux comptes par deux associations distinctes (émetteur et bénéficiaire). Une alerte concerne une ou plusieurs transactions, conformément au cahier des charges qui prévoit le signalement d'un groupe de transactions ; elle conserve la version du modèle qui a produit son score, de sorte qu'un score reste interprétable après un réentraînement. Ses modifications sont tracées dans un journal d'audit chaîné, et l'état de lecture de ses notifications est conservé pour chaque utilisateur par un accusé de lecture. Enfin, le courriel de l'utilisateur sert à lui remettre le code de réinitialisation de son mot de passe.
+
+\begin{figure}[H]
+  \centering
+  {\shorthandoff{:;!?}%
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[enum/.style={rectangle split, rectangle split parts=2, draw=umlline, fill=white,
+                       font=\scriptsize, text width=4.1cm, align=left, inner sep=3pt}]
+    % --- Utilisateurs ---
+    \node[umlclass] (user) at (8.25,0) {%
+      \umlname{\textit{\textbf{Utilisateur}}}\\\umlname{\{abstract\}}
+      \nodepart{two}
+      - identifiant : str\\ - motDePasseHash : str\\ - courriel : str\\ - role : Role\\ - actif : bool
+      \nodepart{three}
+      + authentifier() : bool\\ + peutVoir(ecran) : bool\\ + peutAgir(action) : bool};
+
+    \node[enum] (role) at (-2.0,0) {%
+      \umlname{«enumeration»}\\\umlname{\textbf{Role}}
+      \nodepart{two}
+      ADMIN\\ ANALYSTE\\ RESPONSABLE\\ CLIENT};
+
+    \node[umlclass] (clientc) at (-2.0,-3.9) {%
+      \umlname{\textbf{Client}}
+      \nodepart{two}
+      - compte : str
+      \nodepart{three}
+      + consulterSesAlertes() : list\\ + repondre(alerte, reponse)\\ + reinitialiserMdp(code)};
+
+    \node[umlclass] (admin) at (2.9,-3.9) {%
+      \umlname{\textbf{Administrateur}}
+      \nodepart{two} ~
+      \nodepart{three}
+      + gererComptes()\\ + importerDonnees(fichier)\\ + superviserSessions()\\ + consulterAudit()};
+
+    \node[umlclass] (analyst) at (12.4,-3.9) {%
+      \umlname{\textbf{Analyste}}
+      \nodepart{two}
+      - nomAnalyste : str
+      \nodepart{three}
+      + sAttribuer(alerte)\\ + commenter(alerte, texte)\\ + qualifier(alerte, statut)\\ + interrogerAssistant(question)};
+
+    \node[umlclass] (resp) at (17.6,-3.9) {%
+      \umlname{\textbf{Responsable}}
+      \nodepart{two} ~
+      \nodepart{three}
+      + piloterCharge()\\ + reaffecter(alerte, analyste)\\ + cloreContestation(alerte)};
+
+    \node[umlclass] (conv) at (17.6,0) {%
+      \umlname{\textbf{Conversation}}
+      \nodepart{two}
+      - date : datetime\\ - messages : list\\ - sources : list
+      \nodepart{three}
+      + poser(question) : str};
+
+    % --- Domaine ---
+    \node[umlclass] (compte) at (-2.0,-8.9) {%
+      \umlname{\textbf{Compte}}
+      \nodepart{two}
+      - id : str\\ - type : \{Client, Marchand\}
+      \nodepart{three}
+      + historique(periode) : list};
+
+    \node[umlclass] (tx) at (5.0,-8.9) {%
+      \umlname{\textbf{Transaction}}
+      \nodepart{two}
+      - id : str\\ - step : int\\ - type : TypeOperation\\ - montant : float\\ - soldes : float[4]\\ - isFraud : bool
+      \nodepart{three}
+      + versArete() : dict};
+
+    \node[umlclass] (alerte) at (12.4,-8.9) {%
+      \umlname{\textbf{Alerte}}
+      \nodepart{two}
+      - id : str\\ - dateCreation : datetime\\ - niveauRisque : NiveauRisque\\ - score : float\\ - versionModele : str\\ - motifs : list\\ - statut : StatutAlerte\\ - analyste : str\\ - commentaire : str\\ - reponseClient : ReponseClient
+      \nodepart{three}
+      + changerStatut(statut)\\ + commenter(texte)\\ + affecter(analyste)\\ + enregistrerReponse(reponse)};
+
+    \node[umlclass] (notif) at (18.3,-8.9) {%
+      \umlname{\textbf{Notification}}
+      \nodepart{two}
+      - canal : \{Courriel, SMS\}\\ - destinataire : str\\ - message : str\\ - statutEnvoi : StatutEnvoi\\ - dateEnvoi : datetime
+      \nodepart{three}
+      + envoyer() : bool};
+
+    \node[umlclass] (res) at (5.0,-14.4) {%
+      \umlname{\textbf{ResultatAnalyse}}
+      \nodepart{two}
+      - scoreML : float\\ - scoreGraphe : float\\ - scoreTemporel : float\\ - scoreFinal : float\\ - niveauRisque : NiveauRisque\\ - versionModele : str
+      \nodepart{three}
+      + consolider() : float};
+
+    \node[umlclass] (audit) at (12.4,-14.4) {%
+      \umlname{\textbf{JournalAudit}}
+      \nodepart{two}
+      - instant : datetime\\ - acteur : str\\ - action : str\\ - cible : str\\ - empreinte : str
+      \nodepart{three}
+      + enregistrer()\\ + verifierIntegrite() : bool\\ + purger(retentionJours)};
+
+    \node[umlclass] (lu) at (18.3,-14.4) {%
+      \umlname{\textbf{AccuseLecture}}
+      \nodepart{two}
+      - utilisateur : str\\ - version : str\\ - dateLecture : datetime
+      \nodepart{three}
+      + marquerLu()};
+
+    \node[enum] (statut) at (-2.0,-14.4) {%
+      \umlname{«enumeration»}\\\umlname{\textbf{StatutAlerte}}
+      \nodepart{two}
+      EN\_ATTENTE\\ EN\_COURS\\ CONFIRME\\ FAUX\_POSITIF};
+
+    % --- Heritage ---
+    \coordinate (joint) at (8.25,-1.95);
+    \draw[umlline, -{Triangle[open, length=3mm, width=3mm]}] (joint) -- (user.south);
+    \draw[umlline] (clientc.north) |- (joint);
+    \draw[umlline] (admin.north) |- (joint);
+    \draw[umlline] (analyst.north) |- (joint);
+    \draw[umlline, -{Triangle[open, length=3mm, width=3mm]}] (resp.west) -- (analyst.east);
+
+    % --- Client -- Compte ---
+    \draw[assoc] (clientc.south) -- node[mult, right] {détient} (compte.north);
+    \node[mult, below right] at (clientc.south) {0..1};
+    \node[mult, above right] at (compte.north) {1};
+
+    % --- Analyste -- Conversation ---
+    \draw[assoc] (analyst.north east) -- node[mult, sloped, above] {mène} (conv.south west);
+    \node[mult, below right] at (analyst.north east) {1};
+    \node[mult, above left] at (conv.south west) {0..*};
+
+    % --- Compte -- Transaction (emetteur / beneficiaire) ---
+    \draw[assoc] ([yshift=0.35cm]compte.east) -- node[mult, above] {émet} ([yshift=0.35cm]tx.west);
+    \node[mult, above right] at ([yshift=0.35cm]compte.east) {1};
+    \node[mult, above left]  at ([yshift=0.35cm]tx.west) {0..*};
+    \draw[assoc] ([yshift=-0.35cm]compte.east) -- node[mult, below] {reçoit} ([yshift=-0.35cm]tx.west);
+    \node[mult, below right] at ([yshift=-0.35cm]compte.east) {1};
+    \node[mult, below left]  at ([yshift=-0.35cm]tx.west) {0..*};
+
+    % --- Transaction -- Alerte ---
+    \draw[assoc] (tx.east) -- node[mult, above] {concerne} (alerte.west);
+    \node[mult, below right] at (tx.east) {1..*};
+    \node[mult, below left]  at (alerte.west) {0..*};
+
+    % --- Transaction -- ResultatAnalyse ---
+    \draw[assoc] (tx.south) -- node[mult, right] {produit} (res.north);
+    \node[mult, below right] at (tx.south) {1};
+    \node[mult, above right] at (res.north) {0..*};
+
+    % --- ResultatAnalyse -- Alerte ---
+    \draw[assoc] (res.north east) -- node[mult, sloped, above] {déclenche} (alerte.south west);
+    \node[mult, below right] at (res.north east) {1};
+    \node[mult, above left] at (alerte.south west) {0..1};
+
+    % --- Analyste / Responsable -- Alerte ---
+    \draw[assoc] (analyst.south) -- node[mult, right] {instruit} (alerte.north);
+    \node[mult, below right] at (analyst.south) {0..1};
+    \node[mult, above right] at (alerte.north) {0..*};
+    \draw[assoc] (resp.south) -- node[mult, sloped, above] {arbitre} (alerte.north east);
+    \node[mult, above left] at (alerte.north east) {0..*};
+
+    % --- Alerte -- Notification ---
+    \draw[assoc] (alerte.east) -- node[mult, above] {génère} (notif.west);
+    \node[mult, below right] at (alerte.east) {1};
+    \node[mult, below left]  at (notif.west) {0..*};
+
+    % --- Alerte -- JournalAudit ---
+    \draw[assoc] (alerte.south) -- node[mult, right] {tracée dans} (audit.north);
+    \node[mult, below right] at (alerte.south) {0..1};
+    \node[mult, above right] at (audit.north) {0..*};
+
+    % --- Alerte -- AccuseLecture ---
+    \draw[assoc] (alerte.south east) -- node[mult, sloped, above] {lue via} (lu.north west);
+    \node[mult, above left] at (lu.north west) {0..*};
+  \end{tikzpicture}}}
+  \caption[Diagramme de classes]{Diagramme de classes des principales entités de la plateforme}
+  \label{fig:classes}
+\end{figure}
+
+\subsection{Diagrammes de séquence}\label{sec:seq}
+
+Quatre diagrammes de séquence décrivent les scénarios essentiels de la plateforme : la détection d'une transaction suspecte avec génération de l'alerte et notification du client, le traitement d'une alerte par l'analyste, l'investigation assistée par l'assistant conversationnel et la contestation d'une alerte par le client. Ils couvrent les deux scénarios explicitement exigés par le cahier des charges, à savoir le traitement d'une transaction et l'interrogation de l'assistant.
+
+\subsubsection{Détection, génération d'alerte et notification}
+
+Lorsque l'analyste lance la détection (figure~\ref{fig:seq1}), l'API interroge successivement le modèle d'apprentissage et le module d'analyse des graphes et de la temporalité, puis transmet leurs résultats au moteur de scoring. Si le score consolidé atteint le seuil d'alerte, une alerte est créée avec le statut «~En attente~» ; si le niveau est élevé, le service de notification informe en outre le client par un canal de test et enregistre le statut d'envoi. En dessous du seuil, le résultat est seulement journalisé.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth, trim={0 0 0 120}, clip]{sd1.png}
+  \caption[Diagramme de séquence : détection et génération d'alerte]{Diagramme de séquence : détection d'une transaction suspecte, génération de l'alerte et notification du client}
+  \label{fig:seq1}
+\end{figure}
+
+\subsubsection{Traitement d'une alerte par l'analyste}
+
+Le traitement d'une alerte (figure~\ref{fig:seq2}) commence par une vérification du jeton et des droits côté API. Un utilisateur dont le profil ne couvre pas l'alerte reçoit une réponse 404 plutôt que 403, qui ne confirme pas même son existence, et la tentative est tracée. Dans le cas contraire, l'analyste consulte le détail de l'alerte, ajoute une observation et met à jour le statut ; la consultation comme la modification sont consignées dans le journal d'audit chaîné. Le passage au statut «~Confirmée~» résulte toujours d'une décision explicite de l'analyste et jamais d'une décision autonome du système d'IA ; lorsque le client a contesté l'opération, cette décision revient au responsable de la cellule.
+
+\begin{figure}[H]
+  \centering
+  {\shorthandoff{:;!?}%
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[msg/.style={msgtxt, text=black}, msgf/.style={msgtxt, text=black, fill=white},
+                      note/.style={selftxt, text=black, anchor=west}]
+    % Participants
+    \node[seqpart] (s2a)   at (0,0)    {Analyste};
+    \node[seqpart] (s2ui)  at (3.2,0)  {Interface};
+    \node[seqpart] (s2api) at (7.2,0)  {API};
+    \node[seqpart, text width=2.2cm] (s2g)   at (10.6,0) {Gestionnaire\\d'alertes};
+    \node[seqdb]   (s2db)  at (13.6,0) {Base des\\alertes};
+    \node[seqdb]   (s2j)   at (16.4,0) {Journal\\d'audit};
+
+    % Lignes de vie
+    \foreach \n/\x in {s2a/0, s2ui/3.2, s2api/7.2, s2g/10.6, s2db/13.6, s2j/16.4}
+      \draw[lifeline] (\n.south) -- (\x,-16.1);
+
+    % Consultation
+    \draw[call]  (0,-1.1) -- node[msg] {\textbf{1} ouvrir une alerte} (3.2,-1.1);
+    \draw[call]  (3.2,-1.8) -- node[msg] {\textbf{2} GET /api/alerts/\{id\} (jeton)} (7.2,-1.8);
+    \draw[call]  (7.2,-2.3) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (7.75,-2.5) {\textbf{3} vérifier le jeton (signature,\\expiration, révocation)};
+    \draw[call]  (7.2,-3.3) -- node[msg] {\textbf{4} get\_alert(id)} (10.6,-3.3);
+    \draw[call]  (10.6,-3.85) -- node[msg] {\textbf{5} lire l'alerte} (13.6,-3.85);
+    \draw[reply] (13.6,-4.4) -- node[msg] {\textbf{6} ligne de l'alerte} (10.6,-4.4);
+    \draw[reply] (10.6,-4.95) -- node[msg] {\textbf{7} alerte} (7.2,-4.95);
+    \draw[call]  (7.2,-5.35) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (7.75,-5.55) {\textbf{8} contrôler le périmètre du rôle};
+
+    % Fragment alt : perimetre
+    \draw[frag] (2.5,-6.15) rectangle (17.1,-9.6);
+    \node[fragtag] at (2.5,-6.15) {alt};
+    \node[guard] at (3.2,-6.18) {[alerte hors du périmètre du rôle]};
+    \draw[call]  (7.2,-6.95) -- node[msgf] {\textbf{9} tracer «~consultation\_refusee~»} (16.4,-6.95);
+    \draw[reply] (7.2,-7.5) -- node[msg] {\textbf{10} 404 : alerte introuvable} (3.2,-7.5);
+    \draw[frag, dashed] (2.5,-7.85) -- (17.1,-7.85);
+    \node[guard] at (2.6,-7.88) {[alerte visible pour ce rôle]};
+    \draw[call]  (7.2,-8.65) -- node[msgf] {\textbf{11} tracer «~consultation\_alerte~»} (16.4,-8.65);
+    \draw[reply] (7.2,-9.2) -- node[msg] {\textbf{12} 200 : détail de l'alerte} (3.2,-9.2);
+    \draw[reply] (3.2,-10.2) -- node[msg] {\textbf{13} afficher le détail} (0,-10.2);
+
+    % Modification
+    \draw[call]  (0,-11.0) -- node[msg] {\textbf{14} commenter,\\changer le statut} (3.2,-11.0);
+    \draw[call]  (3.2,-11.7) -- node[msg] {\textbf{15} PATCH /api/alerts/\{id\}\\(jeton, jeton CSRF)} (7.2,-11.7);
+    \draw[call]  (7.2,-12.2) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (7.75,-12.4) {\textbf{16} vérifier le jeton CSRF\\et les champs modifiés};
+    \draw[call]  (7.2,-13.2) -- node[msg] {\textbf{17} update\_alert(id, champs)} (10.6,-13.2);
+    \draw[call]  (10.6,-13.75) -- node[msg] {\textbf{18} mettre à jour l'alerte} (13.6,-13.75);
+    \draw[call]  (7.2,-14.4) -- node[msgf] {\textbf{19} tracer «~modification\_alerte~» (entrée chaînée)} (16.4,-14.4);
+    \draw[reply] (7.2,-15.0) -- node[msg] {\textbf{20} 200 : alerte mise à jour} (3.2,-15.0);
+    \draw[reply] (3.2,-15.6) -- node[msg] {\textbf{21} afficher l'alerte à jour} (0,-15.6);
+
+    \node[draw=umlline, fill=yellow!12, font=\scriptsize, text width=7.8cm, align=left, anchor=north]
+      at (11.8,-16.3) {«~Confirmée~» résulte toujours d'une décision explicite de l'analyste, ou du responsable si le client a contesté ; jamais du système d'IA.};
+  \end{tikzpicture}}}
+  \caption[Diagramme de séquence : traitement d'une alerte]{Diagramme de séquence : contrôle d'accès et traitement d'une alerte par l'analyste}
+  \label{fig:seq2}
+\end{figure}
+
+\subsubsection{Investigation assistée par l'assistant conversationnel}
+
+Lorsque l'analyste pose une question (figure~\ref{fig:seq3}), l'assistant ne consulte pas directement la base : il appelle un outil contrôlé qui vérifie les droits de l'utilisateur puis exécute une requête prédéfinie. La réponse est rédigée uniquement à partir des données renvoyées et cite les enregistrements consultés ; si l'information est absente ou non autorisée, l'assistant le signale explicitement. L'échange est conservé pour assurer la traçabilité.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth, trim={0 0 0 70}, clip]{sd3.png}
+  \caption[Diagramme de séquence : investigation avec l'assistant]{Diagramme de séquence : investigation d'une alerte avec l'assistant conversationnel}
+  \label{fig:seq3}
+\end{figure}
+
+\subsubsection{Contestation d'une alerte par le client}
+
+Le client consulte ses alertes depuis son espace (figure~\ref{fig:seq4}). L'API ne lui renvoie que les alertes de son propre compte : le filtrage a lieu côté serveur, et non dans l'interface. Lorsqu'il conteste une opération, l'interface transmet sa réponse accompagnée du jeton d'accès et du jeton anti-CSRF ; l'API vérifie les deux jetons, puis s'assure que l'alerte appartient bien au client et que seule sa réponse est modifiée. Dans le cas contraire, ou si le dossier est déjà clos, la requête est refusée et rien n'est enregistré. Une fois enregistrée, la contestation parvient à l'analyste, qui la trouve en tête de sa file de traitement, même lorsque le score de l'alerte est faible. Il peut commenter le dossier, mais sa clôture revient au responsable de la cellule : l'analyste qui a instruit le dossier n'arbitre pas la contestation de sa propre décision.
+
+\begin{figure}[H]
+  \centering
+  {\shorthandoff{:;!?}%
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[msg/.style={msgtxt, text=black}, note/.style={selftxt, text=black, anchor=west}]
+    % Participants
+    \node[seqpart] (sqc)   at (0,0)    {Client};
+    \node[seqpart] (squi)  at (3.3,0)  {Espace client};
+    \node[seqpart] (sqapi) at (7.4,0)  {API};
+    \node[seqdb]   (sqdb)  at (10.9,0) {Base de\\données};
+    \node[seqpart] (sqtdb) at (14.2,0) {Tableau de bord\\analyste};
+    \node[seqpart] (sqa)   at (17.3,0) {Analyste};
+
+    % Lignes de vie
+    \foreach \n/\x in {sqc/0, squi/3.3, sqapi/7.4, sqdb/10.9, sqtdb/14.2, sqa/17.3}
+      \draw[lifeline] (\n.south) -- (\x,-15.0);
+
+    % Consultation des alertes
+    \draw[call]  (0,-1.1) -- node[msg] {\textbf{1} consulter mes alertes} (3.3,-1.1);
+    \draw[call]  (3.3,-1.8) -- node[msg] {\textbf{2} GET /api/alerts (jeton d'accès)} (7.4,-1.8);
+    \draw[call]  (7.4,-2.3) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (7.95,-2.5) {\textbf{3} filtrer sur le\\compte du client};
+    \draw[call]  (7.4,-3.3) -- node[msg] {\textbf{4} requête filtrée} (10.9,-3.3);
+    \draw[reply] (10.9,-3.9) -- node[msg] {\textbf{5} alertes du compte} (7.4,-3.9);
+    \draw[reply] (7.4,-4.5) -- node[msg] {\textbf{6} liste des alertes} (3.3,-4.5);
+
+    % Contestation
+    \draw[call]  (0,-5.2) -- node[msg] {\textbf{7} contester l'opération} (3.3,-5.2);
+    \draw[call]  (3.3,-5.9) -- node[msg] {\textbf{8} PATCH (jeton, jeton CSRF)} (7.4,-5.9);
+    \draw[call]  (7.4,-6.4) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (7.95,-6.6) {\textbf{9} vérifier les jetons\\et le périmètre};
+
+    % Fragment alt
+    \draw[frag] (2.6,-7.3) rectangle (11.7,-10.75);
+    \node[fragtag] at (2.6,-7.3) {alt};
+    \node[guard] at (3.3,-7.33) {[réponse du client sur sa propre alerte]};
+    \draw[call]  (7.4,-8.1) -- node[msg] {\textbf{10} enregistrer la réponse} (10.9,-8.1);
+    \draw[reply] (10.9,-8.65) -- node[msg] {\textbf{11} confirmation} (7.4,-8.65);
+    \draw[reply] (7.4,-9.2) -- node[msg] {\textbf{12} 200 : réponse enregistrée} (3.3,-9.2);
+    \draw[frag, dashed] (2.6,-9.55) -- (11.7,-9.55);
+    \node[guard] at (2.7,-9.58) {[autre champ, alerte d'un tiers ou dossier clos]};
+    \draw[reply] (7.4,-10.4) -- node[msg] {\textbf{13} 403, 404 ou 409 : rien n'est modifié} (3.3,-10.4);
+
+    % Prise en charge par l'analyste
+    \draw[call]  (17.3,-11.35) -- node[msg] {\textbf{14} ouvrir le plan de charge} (14.2,-11.35);
+    \draw[call]  (14.2,-12.0) -- node[msg, pos=0.3] {\textbf{15} GET /api/alerts (jeton d'accès)} (7.4,-12.0);
+    \draw[call]  (7.4,-12.55) -- node[msg] {\textbf{16} alertes assignées} (10.9,-12.55);
+    \draw[reply] (10.9,-13.1) -- node[msg] {\textbf{17} alertes et réponses} (7.4,-13.1);
+    \draw[reply] (7.4,-13.65) -- node[msg, pos=0.7] {\textbf{18} alertes} (14.2,-13.65);
+    \draw[call]  (14.2,-14.0) -- ++(0.45,0) -- ++(0,-0.4) -- ++(-0.45,0);
+    \node[note] at (14.75,-14.2) {\textbf{19} contestées en tête};
+    \draw[reply] (14.2,-14.8) -- node[msg] {\textbf{20} dossier contesté en tête} (17.3,-14.8);
+  \end{tikzpicture}}}
+  \caption[Diagramme de séquence : contestation par le client]{Diagramme de séquence : contestation d'une alerte par le client et prise en charge par l'analyste}
+  \label{fig:seq4}
+\end{figure}
+
+\subsection{Diagramme d'activité}\label{sec:activite}
+
+Le diagramme d'activité (figure~\ref{fig:act}) représente l'enchaînement global du processus, depuis l'importation des données par l'administrateur jusqu'au traitement de l'alerte par l'analyste. Les trois analyses (modèle supervisé, que doit compléter à terme la détection d'anomalies, analyse de graphe, analyse temporelle) s'exécutent en parallèle avant la consolidation du score, qui oriente la transaction vers l'un des trois traitements associés aux niveaux de risque. Lorsqu'une alerte de niveau élevé est créée, le client en est notifié ; s'il conteste l'opération depuis son espace, le dossier est placé en tête de la file de traitement, et sa réponse, qu'il conteste ou reconnaisse l'opération, est portée à la connaissance de l'analyste avant sa décision. La clôture d'un dossier contesté revient au responsable de la cellule.
+
+\begin{figure}[H]
+  \centering
+  {\shorthandoff{:;!?}%
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    act/.style={rectangle, rounded corners=4pt, draw=umlline, fill=umlfill,
+                font={\scriptsize\hyphenpenalty=10000\exhyphenpenalty=10000},
+                align=center, text width=2.7cm, minimum height=0.8cm, inner sep=2pt},
+    alrt/.style={act, draw=red!55!black, fill=red!7},
+    dec/.style={diamond, aspect=2.1, draw=umlline, fill=yellow!14, font=\scriptsize,
+                align=center, inner sep=0.5pt},
+    bar/.style={fill=umlline, minimum height=0.14cm, inner sep=0pt},
+    flow/.style={-{Stealth[length=2mm]}, thick},
+    lbl/.style={font=\tiny\itshape, inner sep=1.5pt},
+  ]
+    % Couloirs
+    \foreach \x/\w/\t in {0/3.6/Administrateur, 3.6/9.2/Système, 12.8/3.6/{Analyste, responsable}, 16.4/3.6/Client} {
+      \draw[gray!70] (\x,0) rectangle ++(\w,-19.35);
+      \draw[gray!70, fill=ucbg] (\x,0) rectangle ++(\w,-0.6);
+      \node[font=\scriptsize\bfseries] at (\x+\w/2,-0.3) {\t};
+    }
+
+    % Importation et controle
+    \fill (1.8,-1.25) circle (0.15);
+    \node[act] (imp)  at (1.8,-2.4)  {Importer le fichier CSV};
+    \node[act] (qual) at (8.2,-2.4)  {Vérifier la qualité des données};
+    \node[dec] (val)  at (8.2,-3.75) {Données\\valides ?};
+    \node[act, text width=2.5cm] (rej) at (11.2,-3.75) {Rejeter et notifier l'administrateur};
+    \node[act] (prep) at (8.2,-5.1)  {Prétraitement et variables};
+    \draw[flow] (1.8,-1.4) -- (imp);
+    \draw[flow] (imp) -- (qual);
+    \draw[flow] (qual) -- (val);
+    \draw[flow] (val) -- node[lbl, above] {non} (rej);
+    \draw[flow] (val) -- node[lbl, right] {oui} (prep);
+    \draw[flow] (rej) -- (11.2,-4.85);
+    \draw (11.2,-5.0) circle (0.15); \fill (11.2,-5.0) circle (0.08);
+
+    % Analyses en parallele
+    \node[bar, minimum width=7.6cm] (fork) at (8.2,-6.1) {};
+    \node[act, text width=2.45cm] (ml)  at (5.45,-7.1) {Modèle supervisé et détection d'anomalies};
+    \node[act, text width=2.45cm] (gr)  at (8.2,-7.1)  {Analyse du graphe transactionnel};
+    \node[act, text width=2.45cm] (tp)  at (10.95,-7.1) {Analyse temporelle $G(t_1)\ldots G(t_n)$};
+    \node[bar, minimum width=7.6cm] (join) at (8.2,-8.1) {};
+    \draw[flow] (prep) -- (fork);
+    \foreach \n/\x in {ml/5.45, gr/8.2, tp/10.95} {
+      \draw[flow] (\x,-6.17) -- (\n);
+      \draw[flow] (\n) -- (\x,-8.03);
+    }
+
+    % Score et orientation
+    \node[act] (sc)  at (8.2,-9.1)  {Calcul du score consolidé};
+    \node[dec] (niv) at (8.2,-10.45) {Niveau de\\risque ?};
+    \node[act] (jr)  at (5.1,-11.85) {Journaliser (risque faible)};
+    \node[alrt] (am) at (8.2,-11.85) {Créer l'alerte (risque modéré)};
+    \node[alrt] (ae) at (11.3,-11.85) {Créer l'alerte et notifier le client (risque élevé)};
+    \draw[flow] (join) -- (sc);
+    \draw[flow] (sc) -- (niv);
+    \draw[flow] (niv.west) -| node[lbl, above, pos=0.3] {faible} (jr);
+    \draw[flow] (niv) -- node[lbl, right] {modéré} (am);
+    \draw[flow] (niv.east) -| node[lbl, above, pos=0.3] {élevé} (ae);
+    \draw[flow] (jr) -- (5.1,-13.0);
+    \draw (5.1,-13.15) circle (0.15); \fill (5.1,-13.15) circle (0.08);
+
+    % Reponse du client
+    \node[act] (cli)  at (18.2,-11.85) {Consulter l'alerte dans son espace};
+    \node[dec] (rep)  at (18.2,-13.3)  {Reconnaît\\l'opération ?};
+    \node[act] (cont) at (18.2,-14.75) {Contester l'opération};
+    \node[act] (reco) at (18.2,-16.2)  {Reconnaître l'opération};
+    \node[act] (prio) at (11.3,-14.75) {Placer le dossier en tête de file};
+    \draw[flow, dashed] ([yshift=0.2cm]ae.east) -- node[lbl, above, pos=0.62] {notification} ([yshift=0.2cm]cli.west);
+    \draw[flow] (cli) -- (rep);
+    \draw[flow] (rep) -- node[lbl, right] {non} (cont);
+    \draw[flow] (rep.east) -- node[lbl, above] {oui} (19.75,-13.3) |- (reco.east);
+    \draw[flow] (cont) -- (prio);
+
+    % Traitement par l'analyste : un noeud de fusion reunit les quatre flux
+    % (plusieurs flux entrant directement dans une action vaudraient jointure)
+    \node[diamond, draw=umlline, fill=yellow!14, minimum width=0.5cm, minimum height=0.5cm, inner sep=0pt] (mrg) at (14.6,-15.45) {};
+    \node[act] (ex)  at (14.6,-16.55) {Examiner et traiter l'alerte};
+    \node[act] (maj) at (14.6,-17.8)  {Clore le dossier (contesté : par le responsable)};
+    \draw[flow] ([yshift=-0.2cm]ae.east) -| (mrg.north);
+    \draw[flow] (prio) |- (mrg.west);
+    \draw[flow] (am) |- (mrg.west);
+    \draw[flow] (reco.west) -- ++(-0.85,0) |- (mrg.east);
+    \draw[flow] (mrg) -- (ex);
+    \draw[flow] (ex) -- (maj);
+    \draw[flow] (maj) -- (14.6,-18.75);
+    \draw (14.6,-18.9) circle (0.15); \fill (14.6,-18.9) circle (0.08);
+  \end{tikzpicture}}}
+  \caption[Diagramme d'activité]{Diagramme d'activité : importation, détection, scoring, réponse du client et traitement des alertes}
+  \label{fig:act}
+\end{figure}
+
+\section{Conception des données}\label{sec:bdd}
+
+Le modèle de données se déduit du diagramme de classes, mais sa réalisation est volontairement plus compacte : deux bases relationnelles SQLite et un fichier d'échantillon (tableau~\ref{tab:bdd}). Les transactions et leur score sont conservés dans l'échantillon au format parquet, lu par l'API ; l'alerte reprend les informations de la transaction qui la déclenche, plutôt que de passer par une table d'association, chaque alerte portant dans la réalisation sur une seule transaction. Les données de sécurité sont isolées dans une base distincte, et les identifiants de session et de jeton n'y sont stockés que sous forme d'empreintes.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Tables et fichiers du modèle de données réalisé}
+  \label{tab:bdd}
+  \begin{tabularx}{\textwidth}{@{}P{3.9cm} L@{}}
+    \toprule
+    \textbf{Table} & \textbf{Attributs principaux (PK = clé primaire)} \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Base des alertes (\texttt{alerts.db})}} \\
+    \texttt{alerts} & \underline{alert\_id} (PK), tx\_id, nameOrig, nameDest, type, amount, step, timestamp, ml\_score, risk\_level, model\_version, status, analyst, analyst\_username, comment, client\_response, created\_at, updated\_at \\
+    \texttt{notification\_reads} & \underline{username, notif\_key} (PK), alert\_id, read\_at \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Base de sécurité (\texttt{security.db})}} \\
+    \texttt{users} & \underline{username} (PK), password\_hash, role, account, analyst\_name, email, active, created\_at, updated\_at \\
+    \texttt{sessions} & \underline{id\_hash} (PK), user\_id, created\_at, last\_activity, ip, user\_agent\_hash \\
+    \texttt{revoked\_tokens} & \underline{jti\_hash} (PK), expire\_le \\
+    \texttt{revocations\_compte} & \underline{compte\_hash} (PK), rafraîchissement\_avant, accès\_avant \\
+    \texttt{login\_attempts} & clé, portée (adresse IP ou compte), instant \\
+    \texttt{audit\_log} & \underline{id} (PK), instant, acteur, action, cible, ip, details, précédent, empreinte \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textit{Échantillon de transactions (\texttt{dashboard\_sample.parquet})}} \\
+    transactions & id, step, timestamp, type, amount, nameOrig, nameDest, soldes avant et après, isFraud, ml\_score, risk\_level \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+La traçabilité exigée par le cahier des charges repose sur le journal d'audit : chaque entrée est chaînée à la précédente par une empreinte, ce qui rend toute altération détectable, et chaque modification d'une alerte y est consignée avec son auteur. La table \texttt{revoked\_tokens} conserve les empreintes des jetons de rafraîchissement déjà utilisés ou révoqués, ce qui rend leur rotation effective, y compris après un redémarrage du serveur ; \texttt{revocations\_compte} invalide en une fois tous les jetons d'un compte émis avant un instant donné, lors d'une déconnexion, d'une désactivation ou d'un changement de rôle ou de mot de passe ; \texttt{notification\_reads} conserve l'état de lecture des notifications pour chaque utilisateur. Les entités \texttt{Notification} et \texttt{Conversation} du diagramme de classes n'ont pas encore de table : elles seront créées avec l'envoi effectif des notifications et l'assistant à modèle de langage. Le schéma évolue par migrations numérotées, dont SQLite conserve le numéro dans l'en-tête de chaque base (\texttt{PRAGMA user\_version}).
+
+\section*{Conclusion}
+\addcontentsline{toc}{section}{Conclusion}
+
+Ce chapitre a traduit le cahier des charges en une conception cohérente de la plateforme. Les acteurs et leurs droits ont été définis selon un principe strict de séparation des responsabilités, qui réserve l'exploitation du système à l'administrateur, sans accès aux données nominatives, l'instruction des dossiers à l'analyste et leur arbitrage au responsable de la cellule, le client bancaire n'accédant qu'à son propre compte, pour consulter ses alertes et y répondre. Les besoins ont été formalisés en huit modules et dix-huit fonctionnalités hiérarchisées, complétés par six familles d'exigences non fonctionnelles. L'architecture en couches, fondée sur l'écosystème Python, sépare clairement les données, les modèles, l'analyse des graphes, le scoring, l'assistant et l'interface. La modélisation UML a précisé les interactions avec les acteurs, la structure des entités et le déroulement des quatre scénarios essentiels que sont la détection avec génération d'alerte et notification, le traitement d'une alerte, l'investigation assistée et la contestation par le client ; le modèle de données en garantit la persistance et la traçabilité. Il reste à détailler le fonctionnement interne des modules intelligents qui alimentent cette architecture, ce qui fait l'objet du chapitre suivant.
+
+% =========================================================================
+%  CHAPITRE 3
+% =========================================================================
+\chapter{Conception des modules intelligents, prototype et validation}\label{chn:3}
+
+L'architecture définie au chapitre précédent repose sur plusieurs modules intelligents dont il faut maintenant préciser le fonctionnement. Ce chapitre détaille successivement le module de détection, avec les approches étudiées, le modèle retenu, son protocole d'évaluation et les résultats obtenus, puis l'analyse des graphes transactionnels et l'analyse temporelle, qui fournissent les indicateurs relationnels et chronologiques. Il décrit ensuite le moteur de scoring, qui consolide ces résultats pour générer les alertes et notifier le client, ainsi que l'assistant conversationnel chargé d'en expliquer les motifs. Il présente enfin le prototype d'interface réalisé et la stratégie de tests et de validation.
+
+\section{Détection intelligente des fraudes}\label{ch:detection}
+
+Ce module constitue la composante centrale de la plateforme : il analyse automatiquement les transactions afin d'identifier celles présentant des caractéristiques potentiellement frauduleuses.
+
+\subsection{Fonctionnalités attendues}
+
+Le cahier des charges définit six fonctionnalités pour ce module (F1 à F6 dans sa numérotation). Elles sont notées ici D1 à D6 (tableau~\ref{tab:det}) afin de ne pas les confondre avec la numérotation F1--F18 du tableau~\ref{tab:fonctions}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Fonctionnalités du module de détection intelligente}
+  \label{tab:det}
+  \begin{tabularx}{\textwidth}{@{}P{1cm} P{3.4cm} L@{}}
+    \toprule
+    \textbf{Réf.} & \textbf{Fonctionnalité} & \textbf{Traduction technique retenue} \\
+    \midrule
+    D1 & Modélisation intelligente & Modèle supervisé sur variables transactionnelles, relationnelles et temporelles ; détecteur d'anomalies non supervisé prévu en complément \\
+    D2 & Apprentissage et optimisation & Chaîne prétraitement $\rightarrow$ entraînement $\rightarrow$ validation $\rightarrow$ réglage des hyperparamètres par recherche sur grille réduite \\
+    D3 & Prédiction & Classement binaire de chaque transaction, exposé par l'API \texttt{POST /predict} \\
+    D4 & Estimation du risque & Score consolidé sur $[0, 1]$ et niveau de risque associé, définis à la section~\ref{ch:scoring} \\
+    D5 & Comparaison des approches & Évaluation comparée des modèles candidats et d'une référence par règle métier \\
+    D6 & Interprétation des prédictions & Importance des variables globale et contributions locales par transaction (SHAP~\cite{lundberg2017}) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Approches étudiées}
+
+Le cahier des charges n'impose aucun algorithme. Cinq familles de méthodes ont été étudiées à partir de la littérature et des solutions existantes, puis appréciées au regard de la nature des données : tabulaires, fortement déséquilibrées, munies d'une dimension temporelle et de relations entre comptes (tableau~\ref{tab:approches}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Approches de détection étudiées et décisions retenues}
+  \label{tab:approches}
+  \begin{tabularx}{\textwidth}{@{}P{3.2cm} L P{2.2cm}@{}}
+    \toprule
+    \textbf{Famille} & \textbf{Intérêt et limites au regard des données PaySim} & \textbf{Décision} \\
+    \midrule
+    Apprentissage supervisé (arbres de gradient) & Très performant sur données tabulaires déséquilibrées, apprentissage rapide, importance des variables directement exploitable pour D6 & Retenu \\
+    Détection d'anomalies (Isolation Forest, One-Class SVM) & N'exige pas d'étiquettes et complète le modèle supervisé sur les comportements inédits, mais produit davantage de faux positifs ; le One-Class SVM passe mal à l'échelle de plusieurs millions de lignes & Isolation Forest prévu en complément, non réalisé \\
+    Apprentissage non supervisé (regroupement) & Utile en exploration pour caractériser des profils de comptes, peu adapté à une décision par transaction & Exploration \\
+    Réseaux de neurones profonds (perceptron multicouche, séquences) & Gain limité sur données tabulaires de cette nature, coût d'entraînement et d'explication plus élevé & Écarté \\
+    Réseaux de neurones sur graphes (GNN~\cite{kipf2017,weber2019}) & Exploitent directement la structure relationnelle, mais le graphe PaySim est peu dense et l'explicabilité est plus difficile & Perspective \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Approche retenue et justification}
+
+L'approche retenue est \textbf{hybride} : un modèle supervisé par arbres de gradient (XGBoost~\cite{chen2016}, comparé à LightGBM~\cite{ke2017}) fournit la prédiction principale à partir de variables transactionnelles, relationnelles et temporelles. Il est entraîné sur l'ensemble des types d'opérations, le type figurant parmi ses variables, bien que seuls \texttt{TRANSFER} et \texttt{CASH\_OUT} comportent des fraudes (section~\ref{sec:eda}). Le déséquilibre des classes est corrigé par leur pondération, l'apprentissage ne conservant en outre qu'une transaction légitime sur dix ; le jeu de test, lui, n'est pas rééchantillonné. Un détecteur d'anomalies non supervisé (Isolation Forest~\cite{liu2008}) est prévu en complément, afin de signaler les comportements atypiques non représentés dans les étiquettes ; il n'est pas encore réalisé. La sortie du modèle est ensuite consolidée avec les indicateurs de graphe et temporels par le moteur de scoring décrit à la section~\ref{ch:scoring}.
+
+Les variables explicatives combinent trois ensembles : les attributs de la transaction (montant, type et, sous réserve de l'analyse de sensibilité, soldes avant l'opération et écarts de solde), les variables relationnelles issues du graphe (degrés entrant et sortant des comptes, nombre d'émetteurs distincts du destinataire, appartenance à un cycle) et les variables temporelles (fréquence récente, intervalle depuis l'opération précédente, écart au comportement habituel du compte).
+
+\subsection{Protocole d'évaluation}
+
+L'évaluation repose sur un \textbf{découpage temporel}, l'apprentissage portant sur les premiers pas de temps et le test sur les derniers, sans mélange aléatoire. Les \textbf{métriques} retenues sont le rappel, la précision, le F1-score et l'AUC-PR, en raison du déséquilibre des classes~\cite{saito2015}, l'exactitude étant écartée comme non informative. La règle métier \texttt{isFlaggedFraud} du dataset, qui signale les transferts supérieurs à 200\,000, sert de \textbf{référence de comparaison} à dépasser. Une \textbf{analyse de sensibilité} compare les performances avec et sans les variables de solde, en raison du risque de fuite d'information signalé à la section~\ref{ch:donnees}. Enfin, une \textbf{analyse des erreurs} examine les faux négatifs et les faux positifs les plus fréquents, afin d'identifier les limites du modèle et les comportements mal couverts.
+
+Les résultats obtenus selon ce protocole sont présentés ci-après.
+
+\subsection{Résultats et analyse critique}\label{sec:resultats}
+
+Les quatre modèles entraînés (XGBoost, LightGBM, forêt aléatoire et empilement) ont d'abord obtenu des métriques toutes égales à 1,000 sur le jeu de test, sans aucun faux positif ni faux négatif. Sur un problème aussi déséquilibré (0,129~\% de fraudes sur 6\,362\,620 transactions), un tel résultat ne traduit pas une performance : il signale un artefact. L'analyse SHAP le confirmait, la variable \texttt{amount\_equals\_balance} pesant 0,198 quand la suivante pesait 0,004.
+
+L'analyse de sensibilité prévue par le protocole en a établi la cause : les agents frauduleux du simulateur PaySim vident toujours intégralement le compte émetteur. La règle triviale «~montant égal au solde~» atteint à elle seule une précision de 0,990 et un rappel de 0,978. Supprimer cette seule variable ne change rien, car d'autres variables croisant le montant et le solde initial reconstituent la même information ; ce n'est qu'en écartant toute la famille des variables de solde de l'émetteur que les performances deviennent réalistes (tableau~\ref{tab:ablation}). Le modèle n'avait pas appris la fraude, mais une règle de génération du simulateur.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Ablation des variables de solde (découpage temporel, 1\,899\,033 transactions de test)}
+  \label{tab:ablation}
+  \begin{tabularx}{\textwidth}{@{}P{5.7cm} C C C C@{}}
+    \toprule
+    \textbf{Variables retenues} & \textbf{\mbox{AUC-PR}} & \textbf{F1} & \textbf{Précision} & \textbf{Rappel} \\
+    \midrule
+    Toutes & 0,9998 & 0,9989 & 0,9985 & 0,9993 \\
+    Sans \texttt{amount\_equals\_balance} & 1,0000 & 0,9997 & 0,9993 & 1,0000 \\
+    Sans le ratio montant / solde non plus & 1,0000 & 0,9996 & 0,9991 & 1,0000 \\
+    \textbf{Sans toute la famille solde} & \textbf{0,7734} & \textbf{0,3318} & \textbf{0,2082} & \textbf{0,8177} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+L'artefact rendait en outre le modèle inexploitable : il ne produisait que deux probabilités, 0,450 pour les transactions légitimes et 0,550 pour les fraudes. Il ne pouvait donc ni ordonner les dossiers ni atteindre le niveau de risque élevé, fixé à 0,80 ; le filtre «~Élevé~» de l'interface restait vide, défaut d'abord pris pour une erreur d'affichage.
+
+Le modèle retenu est réentraîné sans les cinq variables dérivées de la relation entre le montant et le solde de l'émetteur, sur le découpage temporel du projet : 6\,044\,570 transactions d'apprentissage et 196\,601 de test, dont 1,09~\% de fraudes. Ses métriques baissent, comme attendu, mais elles mesurent désormais une capacité de détection (tableau~\ref{tab:resultats}). Surtout, le modèle produit 1\,001 probabilités distinctes et ordonne réellement les dossiers, ce qui rend exploitables les niveaux de risque et la file prioritaire de l'analyste. Le choix du seuil reste un arbitrage métier : lors de l'ablation, viser 90~\% de rappel plutôt que 69~\% aurait fait passer le nombre d'alertes d'environ 3\,500 à 202\,714, volume qu'aucune équipe d'analystes ne peut traiter.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Modèle initial et modèle corrigé (196\,601 transactions de test)}
+  \label{tab:resultats}
+  \begin{tabularx}{\textwidth}{@{}L C C@{}}
+    \toprule
+    \textbf{Mesure} & \textbf{Modèle initial} & \textbf{Modèle corrigé} \\
+    \midrule
+    AUC-PR & 1,000 & \textbf{0,801} \\
+    AUC-ROC & 1,000 & 0,974 \\
+    F1-score (seuil optimal) & 1,000 & 0,801 \\
+    Précision & 1,000 & 0,949 \\
+    Rappel & 1,000 & 0,693 \\
+    Probabilités distinctes & 2 & \textbf{1\,001} \\
+    Étendue des scores & 0,450 -- 0,550 & 0,000 -- 1,000 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+La comparaison des algorithmes, menée sur le même découpage et les mêmes variables, confirme le choix de XGBoost (tableau~\ref{tab:algos}). Les trois méthodes de boosting se tiennent en 1,6 point d'AUC-PR, et une simple régression logistique atteint déjà 0,731 : le plafond tient aux variables disponibles plus qu'à l'algorithme. Un réseau de neurones sur graphe (GraphSAGE), prototypé pour exploiter la structure relationnelle, n'atteint que 0,379. La cause tient au jeu de données : 94,8~\% des comptes de PaySim n'apparaissent qu'une seule fois, et l'émetteur d'une transaction de test n'a été observé à l'entraînement que dans 0,3~\% des cas, si bien qu'il n'existe aucun voisinage à propager.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Comparaison des algorithmes (mêmes variables, même découpage temporel)}
+  \label{tab:algos}
+  \begin{tabularx}{\textwidth}{@{}P{3.7cm} C C C C C@{}}
+    \toprule
+    \textbf{Algorithme} & \textbf{\mbox{AUC-PR}} & \textbf{\mbox{AUC-ROC}} & \textbf{F1} & \textbf{Précision} & \textbf{Rappel} \\
+    \midrule
+    \textbf{XGBoost} & \textbf{0,801} & 0,974 & 0,801 & 0,949 & 0,693 \\
+    HistGradientBoosting & 0,798 & 0,978 & 0,810 & 0,889 & 0,744 \\
+    LightGBM & 0,785 & 0,973 & 0,787 & 0,907 & 0,695 \\
+    Forêt aléatoire & 0,760 & 0,967 & 0,736 & 0,880 & 0,632 \\
+    Régression logistique & 0,731 & 0,969 & 0,725 & 0,864 & 0,624 \\
+    Réseau sur graphe (GraphSAGE) & 0,379 & 0,891 & 0,389 & -- & -- \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Les variables de solde ne sont pas pour autant jugées illégitimes : sur des données bancaires réelles, un compte vidé constitue un signal de fraude informatif. Ce qui serait contestable, c'est de présenter des métriques de 1,000 comme une performance. Le rapport retient donc les deux lectures, les métriques brutes et l'ablation qui en révèle l'origine. Ces résultats portent sur le modèle supervisé, seul modèle intégré au prototype ; le détecteur d'anomalies prévu en complément n'est pas encore réalisé.
+
+\section{Analyse des graphes transactionnels}\label{ch:graphes}
+
+L'analyse des graphes transactionnels exploite les relations financières entre comptes afin de mettre en évidence des comportements qui ne seraient pas détectables par l'analyse isolée des transactions. Elle répond directement à la deuxième question formulée dans l'introduction.
+
+\subsection{Modélisation des transactions}
+
+Les données sont représentées sous la forme d'un graphe orienté $G = (V, E)$, où $V$ est l'ensemble des comptes bancaires et $E$ l'ensemble des transactions reliant ces comptes. Chaque arête porte les attributs de l'opération : montant, type, pas temporel, identifiant de transaction et résultats des analyses de risque.
+
+La structure retenue est un multigraphe orienté (\texttt{networkx.MultiDiGraph}, bibliothèque NetworkX~\cite{hagberg2008}) : plusieurs transactions successives entre les mêmes comptes constituent autant d'arêtes distinctes, identifiées par leur \texttt{transaction\_id}, ce qui préserve l'information nécessaire à l'analyse des relations répétitives. Une vue agrégée par couple de comptes, portant le volume total et le nombre d'opérations, est dérivée du multigraphe pour les besoins de la visualisation.
+
+\subsection{Analyse des interactions financières}
+
+Plusieurs indicateurs sont calculés sur le graphe, chacun porteur d'une interprétation en matière de risque. Les \textbf{degrés entrant et sortant} mesurent le nombre de contreparties distinctes d'un compte : un degré entrant élevé associé à un degré sortant faible caractérise un compte collecteur. La \textbf{fréquence des interactions}, c'est-à-dire le nombre d'opérations par relation, révèle les relations répétitives, tandis que les \textbf{montants échangés} sont suivis en volume cumulé et en montant moyen par relation. Le \textbf{rapport entre flux sortant et flux entrant}, proche de 1, signale un compte de transit qui reverse l'essentiel de ce qu'il reçoit. La \textbf{centralité d'intermédiarité}~\cite{brandes2001} repère les comptes situés sur de nombreux chemins de transfert, le \textbf{PageRank}~\cite{page1999} ceux vers lesquels converge l'activité du réseau, et les \textbf{composantes fortement connexes} délimitent les ensembles de comptes susceptibles de contenir des circuits.
+
+\subsection{Identification des structures suspectes}
+
+Cinq configurations sont recherchées (tableau~\ref{tab:structures}). Elles sont considérées comme des indicateurs de risque potentiels et non comme des preuves de fraude.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Structures transactionnelles suspectes et méthodes de détection}
+  \label{tab:structures}
+  \begin{tabularx}{\textwidth}{@{}P{2.8cm} L L@{}}
+    \toprule
+    \textbf{Structure} & \textbf{Définition} & \textbf{Méthode de détection} \\
+    \midrule
+    Concentration des transferts & Plusieurs comptes effectuent des transferts vers un même bénéficiaire & Degré entrant supérieur à un seuil sur une fenêtre temporelle \\
+    Redistribution des fonds & Un compte reçoit des montants puis les transfère vers plusieurs autres comptes & Degré sortant élevé après réception, avec rapport de flux proche de 1 \\
+    Transferts circulaires & Un ensemble de transferts forme un chemin revenant vers un compte déjà impliqué & Recherche de cycles élémentaires (\texttt{networkx.simple\_cycles}) sur le sous-graphe à risque \\
+    Chaînes transactionnelles & Succession de transferts impliquant plusieurs comptes & Parcours des chemins orientés respectant l'ordre chronologique \\
+    Interactions répétitives & Répétition inhabituelle de relations entre certains comptes & Multiplicité des arêtes entre deux comptes comparée au comportement médian \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Visualisation des graphes}
+
+Afin de rester lisible sur un volume important, la visualisation ne porte jamais sur le graphe complet : elle affiche le sous-graphe centré sur un compte, une transaction ou une alerte, limité à un voisinage de profondeur paramétrable et à la période sélectionnée. Les nœuds et les arêtes sont colorés selon le niveau de risque, les comptes appartenant à un cycle étant mis en évidence ; la sélection d'un nœud affiche ses transferts associés. Dans le prototype (figure~\ref{fig:graphe}), un panneau latéral recense les structures détectées : cycles, redistribution (libellée «~dispersion~» dans l'interface), concentration et comptes de transit.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-graphe.png}
+  \caption{Écran d'exploration du graphe transactionnel et des structures détectées}
+  \label{fig:graphe}
+\end{figure}
+
+\section{Analyse temporelle des transactions et des graphes}\label{ch:temporel}
+
+L'analyse temporelle étudie l'évolution des transactions et des relations financières afin d'identifier les comportements suspects liés à la succession et à la fréquence des opérations. Cette dimension est essentielle : certains comportements ne peuvent être correctement interprétés qu'en tenant compte de leur déroulement chronologique.
+
+\subsection{Représentation temporelle}
+
+L'analyse considère une succession de graphes transactionnels $G(t_1), G(t_2), \ldots, G(t_n)$, chaque représentation correspondant aux transactions observées sur une période donnée. Le dataset PaySim offrant une granularité horaire sur 744 pas, trois niveaux d'agrégation sont prévus : la fenêtre horaire, la fenêtre glissante de 24~heures et l'agrégation journalière. L'approche préserve la chronologie des événements et la distinction entre opérations passées et futures : le graphe $G(t_i)$ n'intègre aucune arête postérieure à $t_i$.
+
+\subsection{Indicateurs temporels}
+
+Les indicateurs suivis par compte et par période sont les suivants : la fréquence des transactions, comparée à la moyenne historique du compte ; l'évolution du montant moyen et du volume cumulé ; l'intervalle séparant deux opérations successives ; l'apparition de contreparties jamais rencontrées auparavant ; la variation du nombre de bénéficiaires ; la succession des transferts au sein d'une même fenêtre ; l'évolution comparée des flux entrants et sortants ; et l'écart à l'activité habituelle du compte, exprimé en écarts-types. Les périodes d'analyse sont configurables dans la limite de la granularité du dataset, soit le pas horaire.
+
+\subsection{Comportements suspects recherchés}
+
+Cinq comportements sont explicitement visés par le cahier des charges (tableau~\ref{tab:temporel}).
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Comportements temporels suspects et règles de détection envisagées}
+  \label{tab:temporel}
+  \begin{tabularx}{\textwidth}{@{}P{0.8cm} P{4.0cm} L@{}}
+    \toprule
+    \textbf{Réf.} & \textbf{Comportement} & \textbf{Règle de détection envisagée} \\
+    \midrule
+    A & Augmentation inhabituelle de l'activité & Nombre de transactions sur la fenêtre supérieur à la moyenne historique du compte de plus de trois écarts-types \\
+    B & Transferts successifs rapprochés & Au moins trois transferts émis dans un intervalle réduit, au regard du rythme habituel du compte \\
+    C & Concentration puis redistribution rapide & Réception depuis plusieurs sources suivie, dans une courte fenêtre, d'une redistribution d'un montant équivalent \\
+    D & Transactions circulaires & Cycle détecté dans le graphe dont les arêtes respectent l'ordre chronologique \\
+    E & Modification du comportement financier & Rupture simultanée sur le montant moyen, la fréquence et les contreparties habituelles \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Utilisation des résultats pour la détection}
+
+Les indicateurs temporels alimentent la détection de deux manières : comme variables explicatives supplémentaires du modèle d'apprentissage décrit à la section~\ref{ch:detection}, et comme motifs directement exploitables par le moteur de scoring et par l'assistant conversationnel. L'apport effectif de ces variables sera mesuré en comparant les performances du modèle avec et sans elles, de même que pour les variables relationnelles.
+
+Le calcul respecte strictement la contrainte d'antériorité : les indicateurs associés à une transaction au pas $t$ n'utilisent que des opérations antérieures ou simultanées, de sorte qu'aucune prédiction ne s'appuie sur des transactions futures.
+
+\section{Scoring, génération d'alertes et notification}\label{ch:scoring}
+
+Ce module centralise les résultats des différentes analyses et produit des alertes compréhensibles et exploitables par l'analyste. Il constitue le point de convergence des sections~\ref{ch:detection}, \ref{ch:graphes} et~\ref{ch:temporel}.
+
+\subsection{Consolidation des informations}
+
+Le score consolidé agrège quatre sources : la sortie du modèle de détection, les indicateurs transactionnels, les caractéristiques relationnelles issues du graphe et les indicateurs temporels. La combinaison retenue est une somme pondérée, normalisée sur $[0, 1]$ :
+\[
+  S = w_{ml}\, s_{ml} + w_{g}\, s_{g} + w_{t}\, s_{t} + w_{r}\, s_{r}
+  \qquad \text{avec} \qquad \sum_i w_i = 1,
+\]
+où $s_{ml}$ est la sortie du modèle supervisé, $s_g$ un indice issu des structures de graphe détectées, $s_t$ un indice issu des comportements temporels et $s_r$ la contribution des règles métier. Les poids sont paramétrables par l'administrateur. Dans la réalisation actuelle, le niveau de risque est dérivé de la seule sortie du modèle supervisé : la consolidation avec les indices de graphe et temporels reste à calibrer.
+
+Il convient de souligner que le score consolidé est un indice de risque ordonné, destiné à hiérarchiser les transactions à examiner. Il ne constitue pas une probabilité statistique calibrée et ne doit pas être interprété comme telle.
+
+\subsection{Niveaux de risque}
+
+Trois niveaux sont distingués. Les seuils indiqués dans le tableau~\ref{tab:risque} sont ceux du prototype ; ils seront révisés à partir de la distribution des scores réels afin d'équilibrer le rappel et la charge de travail des analystes.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Niveaux de risque, seuils du prototype et traitement associé}
+  \label{tab:risque}
+  \begin{tabularx}{\textwidth}{@{}P{1.8cm} P{3.4cm} L@{}}
+    \toprule
+    \textbf{Niveau} & \textbf{Score consolidé} & \textbf{Traitement associé} \\
+    \midrule
+    Faible  & $S < 0{,}50$ & Journalisation sans création d'alerte \\
+    Modéré  & $0{,}50 \leq S < 0{,}80$ & Création d'une alerte à examiner, sans notification externe \\
+    Élevé   & $S \geq 0{,}80$ & Création d'une alerte prioritaire et notification du client bancaire \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Contenu et suivi des alertes}\label{sec:suivi}
+
+Chaque alerte comporte au minimum un identifiant unique, sa date de création, la transaction ou le groupe de transactions concerné, le niveau de risque, les principaux motifs de signalement, les comptes impliqués et le statut de traitement. L'application permet de consulter les alertes, de les rechercher, de les filtrer, d'afficher leur détail, d'ajouter un commentaire et de modifier leur statut, chaque modification étant tracée dans le journal d'audit. Le cycle de vie comprend quatre statuts : deux statuts ouverts, en attente et en cours d'examen, et deux statuts de clôture, fraude confirmée et faux positif.
+
+La confirmation d'une alerte résulte d'une décision explicite de l'analyste autorisé. Le système d'IA ne confirme jamais une fraude de sa propre initiative : il produit un indice de risque et les motifs associés, la qualification restant du ressort de l'utilisateur.
+
+Chaque alerte porte également la réponse du client, lorsqu'il en a donné une : opération reconnue ou contestée. Une contestation est une information de terrain, plus fiable qu'une probabilité produite par le modèle ; elle modifie donc l'ordre de traitement. Une alerte contestée et encore ouverte passe en tête de la file de l'analyste qui en a la charge, quel que soit son score, et la cloche de notifications, présente en haut de chaque écran, signale en priorité les contestations, puis les opérations reconnues par le client, qui invitent le plus souvent à clore le dossier. L'état «~lu~» de chaque notification est enregistré en base pour chaque utilisateur : il survit à un rechargement de la page comme à une reconnexion, et une alerte modifiée après lecture est de nouveau signalée, sauf à l'auteur de la modification. Pour qu'aucune contestation ne reste sans suite, l'écran des alertes permet en outre à tout analyste d'isoler les dossiers contestés ou reconnus, y compris ceux qui ne lui sont pas assignés.
+
+La répartition et l'arbitrage des dossiers reviennent au responsable de la cellule. Un analyste peut s'attribuer un dossier libre, mais seul le responsable peut le confier à un autre analyste ; de même, l'analyste qui a instruit un dossier contesté peut le commenter, mais sa clôture revient au responsable, afin que nul n'arbitre la contestation de sa propre décision.
+
+Dans le prototype, l'écran Alertes (figure~\ref{fig:alertes}) s'ouvre sur cinq indicateurs (total, alertes élevées, modérées, en attente et faux positifs) et trois graphiques : l'avancement du traitement pour chaque niveau de risque, la position de chaque alerte selon son score et son montant, et la répartition des montants. Il permet ensuite de filtrer les alertes par risque, statut et type, puis de les traiter : changement de statut, affectation d'un analyste et ajout d'un commentaire. Un filtre «~Réponse du client~» à trois positions (Toutes, Contestées, Reconnues) isole les dossiers sur lesquels le client s'est prononcé ; tant qu'il est actif, il prime sur les autres filtres. La réponse du client figure à la fois dans le tableau et dans le détail de l'alerte. Toute modification est enregistrée en base par l'intermédiaire de l'API, et l'interface n'annonce le succès d'une mise à jour qu'après confirmation par le serveur.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-alertes.png}
+  \caption{Écran de gestion et de traitement des alertes}
+  \label{fig:alertes}
+\end{figure}
+
+\subsection{Service de notification du client}\label{sec:notif}
+
+Le service de notification informe le client bancaire lorsqu'une alerte satisfait les conditions de signalement configurées par l'administrateur, par défaut le niveau de risque élevé, y compris lorsque celui-ci ne se connecte pas à son espace. Son \textbf{déclenchement} est automatique, à la création d'une alerte de niveau élevé (figure~\ref{fig:seq1}), et une seule notification est émise par alerte afin d'éviter les envois répétés. Le \textbf{canal} est un courriel ou un SMS simulé, acheminé vers un serveur de test, et seules des coordonnées fictives sont utilisées. Le \textbf{contenu} est un message clair et prudent, qui n'affirme pas qu'une fraude est confirmée et ne contient ni lien ni demande d'information personnelle. Enfin, la \textbf{traçabilité} est assurée : chaque notification est associée à son alerte, et son contenu, son canal, sa date et son statut d'envoi sont conservés et consultables par l'analyste. Ce service est conçu mais pas encore réalisé (tableau~\ref{tab:avancement}) : dans le prototype, le client est informé par la cloche de notifications de son espace.
+
+À titre d'exemple, le message adressé au client est formulé comme suit :
+\begin{quote}
+\itshape «~Bonjour, une opération récente sur votre compte présente des caractéristiques inhabituelles et fait l'objet d'une vérification par nos services. Il ne s'agit pas d'une fraude confirmée. Si vous êtes à l'origine de cette opération, aucune action n'est nécessaire ; dans le cas contraire, contactez votre conseiller par les canaux habituels.~»
+\end{quote}
+
+Le client qui se connecte à son espace retrouve cette alerte et peut y répondre directement, en reconnaissant ou en contestant l'opération (section~\ref{sec:suivi}).
+
+\section{Assistant conversationnel intelligent}\label{ch:assistant}
+
+\subsection{Présentation}
+
+La plateforme intègre un assistant conversationnel fondé sur l'intelligence artificielle, destiné à faciliter l'accès aux informations transactionnelles et l'interprétation des résultats produits par les différents modules. Il permet une interaction en langage naturel, sans manipulation directe de requêtes informatiques, et constitue une interface complémentaire de consultation, d'explication et d'assistance à l'investigation.
+
+\subsection{Fonctionnalités attendues}
+
+Six fonctionnalités sont définies par le cahier des charges (F10.1 à F10.6 dans sa numérotation). Elles sont notées ici A1 à A6 (tableau~\ref{tab:assistant}) afin de ne pas les confondre avec la numérotation F1--F18 du tableau~\ref{tab:fonctions}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Fonctionnalités attendues de l'assistant conversationnel}
+  \label{tab:assistant}
+  \begin{tabularx}{\textwidth}{@{}P{1.0cm} P{3.6cm} L@{}}
+    \toprule
+    \textbf{Réf.} & \textbf{Fonctionnalité} & \textbf{Exemple de question et réponse attendue} \\
+    \midrule
+    A1 & Interrogation des transactions & «~Pourquoi cette transaction a-t-elle été signalée ?~» ; restitution des facteurs ayant contribué au signalement \\
+    A2 & Consultation des activités d'un compte & «~Quelles opérations inhabituelles pour ce compte ?~» ; synthèse appuyée sur les données et analyses disponibles \\
+    A3 & Analyse temporelle conversationnelle & «~Quels comptes ont présenté une augmentation inhabituelle des transferts sur 24 heures ?~» \\
+    A4 & Explication des relations entre comptes & «~Quels comptes sont impliqués dans les transferts liés à cette alerte ?~» \\
+    A5 & Synthèse des alertes & «~Présente une synthèse des alertes à risque élevé de la période.~» \\
+    A6 & Assistance à l'interprétation & Explication des indicateurs, de la signification des scores et des limites des résultats \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Choix de l'approche conversationnelle}
+
+L'architecture retenue associe un modèle de langage à un ensemble d'outils applicatifs, orchestrés par LangChain. Le modèle n'accède pas directement à la base : il appelle des outils typés (\texttt{get\_\allowbreak transaction}, \texttt{get\_\allowbreak account\_\allowbreak activity}, \texttt{get\_\allowbreak alert\_\allowbreak context}, \texttt{query\_\allowbreak graph}, \texttt{summarize\_\allowbreak alerts}) qui exécutent des requêtes contrôlées et renvoient des données structurées. Un mécanisme de génération augmentée par récupération (RAG~\cite{lewis2020}) donne par ailleurs accès à la documentation des indicateurs et des niveaux de risque. Ce choix répond à trois contraintes : l'assistant reste connecté aux informations réellement disponibles, les droits de l'utilisateur sont appliqués au niveau des outils, et chaque réponse peut être rattachée aux enregistrements consultés (figure~\ref{fig:seq3}).
+
+Dans sa version actuelle, l'assistant du prototype repose sur un moteur à règles calculé sur les données chargées : il produit déjà des explications structurées, ce qui permet de valider les formats de réponse et les parcours d'investigation avant l'intégration du modèle de langage.
+
+\subsection{Exigences de fiabilité}
+
+L'assistant doit produire des réponses cohérentes avec les données accessibles, éviter l'invention d'informations transactionnelles, distinguer les faits des interprétations, signaler l'absence d'informations suffisantes, respecter les autorisations de l'utilisateur, référencer les transactions et alertes consultées, ne réaliser aucune opération bancaire et ne jamais confirmer automatiquement une fraude. Ces exigences sont appliquées par construction : le modèle ne répond qu'à partir des données renvoyées par les outils, et toute question hors du périmètre autorisé reçoit une réponse explicite d'indisponibilité.
+
+Dans le prototype, un panneau de contexte permet de cibler une alerte, une transaction ou un compte ; l'explication d'une alerte détaille chaque facteur de risque (score du modèle, type d'opération, vidage du solde, rang du montant, nombre d'émetteurs du destinataire, appartenance à un cycle) avec un signal fort, moyen ou faible, puis propose les prochaines étapes d'investigation (figure~\ref{fig:assistant}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{fig-assistant.png}
+  \caption{Assistant conversationnel : explication contextualisée d'une alerte}
+  \label{fig:assistant}
+\end{figure}
+
+\section{Prototype d'interface et tableau de bord}\label{ch:dashboard}
+
+\subsection{Objectif}
+
+Le tableau de bord centralise et visualise les principaux résultats des analyses. Le prototype associe un écran de connexion React et des écrans d'analyse développés avec Streamlit, Plotly et NetworkX. Il couvre les cinq écrans principaux de l'analyste, complétés par un espace client, un écran de pilotage, un suivi des entraînements du modèle et un accueil d'administration.
+
+Les captures de cette section utilisent un échantillon simulé au format PaySim (425 transactions sur 744 pas). Des schémas de blanchiment (cycles, redistribution vers des comptes «~mules~», concentration) y ont été injectés pour illustrer la détection dans le graphe ; le taux de fraude affiché (7,5~\%) n'est donc pas représentatif du dataset réel (0,13~\%). Les scores de risque proviennent du générateur de données et non d'un modèle entraîné.
+
+\subsection{Écran de connexion}
+
+La connexion passe par un écran React commun aux quatre rôles (figure~\ref{fig:connexion}), qui remet ensuite la session au tableau de bord par un jeton à usage unique. Un bouton permet d'afficher le mot de passe saisi, et le message d'erreur ne distingue pas un identifiant inconnu d'un mot de passe erroné. Le lien «~Mot de passe oublié ?~» ouvre la réinitialisation réservée aux clients. La demande reçoit la même réponse quel que soit le compte visé, afin que la page ne serve pas d'annuaire des comptes ; le client saisit ensuite le code reçu et son nouveau mot de passe, de douze caractères au moins. Le code, valable dix minutes et limité à cinq essais, est envoyé par courriel à l'adresse du compte, sur une connexion SMTP chiffrée ; un échec d'envoi n'est jamais révélé au demandeur. Lorsqu'aucune messagerie n'est configurée, comme lors d'une démonstration hors ligne, le code est affiché dans le terminal du serveur.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-connexion.png}
+  \caption{Écran de connexion et réinitialisation du mot de passe par code}
+  \label{fig:connexion}
+\end{figure}
+
+\subsection{Charte graphique et navigation}
+
+L'interface adopte une charte sobre, aux tons beige et doré : une barre latérale claire, une zone de contenu sur fond crème, des cartes d'indicateurs blanches et une palette sémantique stable pour le niveau de risque, réutilisée dans tous les graphiques (tableau~\ref{tab:palette}). Chaque page s'ouvre sur un titre formulé comme la question à laquelle elle répond, par exemple «~Alertes · Que faut-il traiter ?~». Les couleurs de risque correspondent exactement aux trois niveaux définis au tableau~\ref{tab:risque}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Palette sémantique de l'interface}
+  \label{tab:palette}
+  \begin{tabularx}{\textwidth}{@{}P{2.0cm} P{3.0cm} L@{}}
+    \toprule
+    \textbf{Couleur} & \textbf{Signification} & \textbf{Usage} \\
+    \midrule
+    \swatch{48BB78} & Risque faible  & Transactions de score $S < 0{,}50$ \\
+    \swatch{C9A84C} & Risque modéré  & Score $0{,}50 \leq S < 0{,}80$, alertes modérées \\
+    \swatch{C53030} & Risque élevé   & Score $S \geq 0{,}80$, alertes prioritaires et contestations des clients \\
+    \swatch{805AD5} & Cycle détecté  & Comptes et flux appartenant à un cycle dans le graphe \\
+    \swatch{B8942E} & Accent         & Page active, liens, marque et compteurs \\
+    \swatch{ECE7DE} & Navigation     & Barre latérale : profil, navigation propre au rôle, aperçu et session \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+La barre latérale regroupe le profil de l'utilisateur connecté, une navigation propre à son rôle, un bloc «~Aperçu~» résumant les volumes et un rappel de la session en cours. L'analyste y trouve deux sections (\textit{Analyse} : tableau de bord, transactions, alertes ; \textit{Investigation} : graphe, assistant, explicabilité, suivi des entraînements), le responsable une troisième (\textit{Pilotage}), l'administrateur une seule (\textit{Exploitation} : état de la plateforme, supervision) et le client les pages de son espace, avec les chiffres de son seul compte. Les notifications sont regroupées dans une cloche, en haut de chaque écran : elle passe en ambre lorsqu'elle porte des notifications non lues, range les entrées par ancienneté et donne la priorité aux alertes contestées par les clients, puis à celles qu'ils ont reconnues. La page active est signalée par un fond doré.
+
+\subsection{Indicateurs du tableau de bord}
+
+Le tableau de bord (figure~\ref{fig:dashboard}) s'ouvre, pour l'analyste, sur son plan de charge : le nombre de dossiers qui lui sont assignés, ceux qui restent à traiter, ceux qui sont traités et la part de faux positifs, puis la liste des cinq dossiers à traiter en priorité, en tête de laquelle figurent les opérations contestées par un client. Viennent ensuite quatre indicateurs clés accompagnés de leur évolution (fraudes détectées, transactions analysées, alertes élevées, montant suspect) et un rapport de synthèse : l'évolution journalière des fraudes, leur répartition par type d'opération, leur distribution par semaine et par tranche horaire, la répartition des transactions par niveau de risque et le score moyen par type et par niveau. Un classement des dix alertes les plus critiques termine la page. Les indicateurs exigés par le cahier des charges (nombre de transactions analysées et signalées, répartition des alertes par niveau, évolution temporelle, montants associés, répartition par type et alertes en attente) y sont tous représentés.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-dashboard.png}
+  \caption{Tableau de bord de l'analyste : plan de charge et indicateurs clés}
+  \label{fig:dashboard}
+\end{figure}
+
+\subsection{Écran des transactions}
+
+L'écran des transactions (figure~\ref{fig:transactions}) met en œuvre la fonction de consultation du module de données : filtres avancés par type, niveau de risque, montant et compte, indicateurs de synthèse, distribution des scores colorée selon les trois niveaux de risque, comparaison des scores par type d'opération et tableau détaillé des transactions, dont chaque ligne ouvre la fiche de la transaction.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-transactions.png}
+  \caption{Écran de consultation et de filtrage des transactions}
+  \label{fig:transactions}
+\end{figure}
+
+\subsection{Espace client}
+
+L'espace client (figure~\ref{fig:client}) applique la même charte à un périmètre restreint au compte du client connecté. La page «~Mes alertes~» résume l'état de ses opérations signalées (en cours d'examen, fraudes confirmées, opérations levées) et affiche un message adapté à la situation, par exemple lorsqu'une fraude a été confirmée. Chaque alerte est présentée sous forme de carte : montant, date, contrepartie, état de l'examen exprimé en termes non techniques, et réponse du client. Celui-ci peut reconnaître ou contester l'opération, puis modifier sa réponse tant que l'examen n'est pas terminé. Les types d'opérations y sont désignés en termes courants (virement, retrait, paiement, dépôt, prélèvement) et les montants exprimés en euros. À la clôture d'un dossier, le client est averti du verdict (fraude confirmée ou alerte levée) par la cloche de son espace, jusqu'à ce qu'il en prenne connaissance. Aucune donnée d'un autre compte n'y figure.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-espace-client.png}
+  \caption{Espace client : alertes du compte et réponse du client}
+  \label{fig:client}
+\end{figure}
+
+\subsection{Écran de pilotage}
+
+L'écran de pilotage (figure~\ref{fig:pilotage}), réservé au responsable, répond à trois questions : la charge est-elle tenable, est-elle bien répartie, les dossiers sortent-ils assez vite ? Il s'ouvre sur cinq indicateurs (dossiers à traiter, dossiers non assignés, contestations ouvertes, délai médian de traitement, taux de traitement) et signale en rouge les dossiers ouverts qu'aucun analyste n'a pris, seul indicateur sur lequel le responsable peut agir sans instruire de dossier. Trois onglets détaillent la répartition de la charge par analyste et par statut, les délais de traitement (médiane, moyenne et neuvième décile, la médiane étant présentée d'abord car quelques dossiers anciens suffisent à tirer la moyenne) et les dix dossiers ouverts depuis le plus longtemps. Un dossier sans analyste y figure comme une ligne à part entière, «~non assigné~», plutôt que d'être écarté comme une valeur manquante.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-pilotage.png}
+  \caption{Écran de pilotage du responsable de la cellule}
+  \label{fig:pilotage}
+\end{figure}
+
+\subsection{Suivi des entraînements du modèle}
+
+L'écran «~IA Metrics~» réunit les résultats d'entraînement, jusque-là dispersés dans plusieurs fichiers, dans un registre des exécutions : tableau sélectionnable, comparaison métrique par métrique, matrices de confusion, écart avant et après la correction de la fuite (section~\ref{sec:resultats}) et validation croisée. La forme reprend celle des outils de suivi d'expériences, à partir des artefacts déjà produits par le pipeline. Trois de ces artefacts étant antérieurs à la correction de la fuite, chaque exécution porte un indicateur qui la distingue du modèle servi en production : présentés sans cette mention, des résultats parfaits auraient reproduit exactement l'erreur de lecture que la section~\ref{sec:resultats} s'emploie à corriger.
+
+\subsection{Accueil de l'administrateur}
+
+L'administrateur n'accédant à aucune donnée nominative, son accueil (figure~\ref{fig:admin}) présente l'état de la plateforme : sessions actives, verrouillages, jetons révoqués, comptes, présence des artefacts du modèle et volumétrie agrégée. L'écran de supervision, qui lui est réservé, regroupe le détail des sessions, la gestion des comptes, le journal d'audit et son contrôle d'intégrité.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth]{fig-accueil-admin.png}
+  \caption{Accueil de l'administrateur : état de la plateforme}
+  \label{fig:admin}
+\end{figure}
+
+\subsection{État d'avancement du prototype}
+
+Le tableau~\ref{tab:avancement} récapitule, pour chaque écran, les fonctions réalisées et celles qui restent prévues.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{État d'avancement du prototype d'interface}
+  \label{tab:avancement}
+  \begin{tabularx}{\textwidth}{@{}P{2.4cm} L L@{}}
+    \toprule
+    \textbf{Écran} & \textbf{Réalisé} & \textbf{Prévu} \\
+    \midrule
+    Tableau de bord & Plan de charge de l'analyste, indicateurs, rapport de synthèse, top 10 des alertes & Filtres de période \\
+    Transactions & Filtres, distributions, détail d'une transaction & Import CSV, pagination côté serveur \\
+    Alertes & Filtres, changement de statut, commentaires, persistance en base, réponse du client et filtre «~Réponse du client~» (toutes, contestées, reconnues) & Envoi effectif des notifications \\
+    Graphe & Détection de cycles, redistribution, concentration, transit ; inspecteur ; chronologie & Graphes temporels $G(t_1)\ldots G(t_n)$ \\
+    Assistant IA & Moteur à règles calculé sur les données, contexte ciblé & LLM via LangChain avec RAG et outils \\
+    Connexion & Écran commun aux quatre rôles, réinitialisation du mot de passe par un code envoyé par courriel aux clients & Envoi du code par SMS \\
+    Espace client & Opérations et alertes du seul compte du client, reconnaissance ou contestation d'une opération, verdict signalé par la cloche à la clôture du dossier & Envoi du verdict par courriel ou SMS \\
+    Pilotage & Charge par analyste, délais de traitement, dossiers en souffrance & Affectation en masse depuis l'écran \\
+    Suivi du modèle & Registre des exécutions, comparaison, écart avant et après correction & Journalisation des entraînements au moment de leur exécution \\
+    Administration & État de la plateforme, sessions, comptes, journal d'audit & Import CSV, configuration des seuils et des canaux \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Stratégie de tests et validation}\label{ch:tests}
+
+Cette section définit la démarche de vérification prévue pour s'assurer que la plateforme fonctionne, que les résultats des modèles sont exploitables et que les fonctionnalités sont correctement intégrées. Les vérifications portant sur les modèles ont été menées et leurs résultats sont présentés à la section~\ref{sec:resultats} ; celles qui portent sur la sécurité, le contrôle d'accès et le traitement des alertes sont automatisées (section~\ref{sec:tests-auto}) ; celles qui portent sur l'assistant restent à mener.
+
+\subsection{Vérification des modèles d'IA}
+
+Les modèles ont été entraînés puis vérifiés sur des données distinctes, selon le découpage chronologique défini à la section~\ref{ch:detection}, au moyen des métriques adaptées au problème (précision, rappel, F1-score, AUC-PR). Cette vérification a mis au jour la fuite d'information décrite à la section~\ref{sec:resultats} : des métriques parfaites doivent être traitées comme un signal d'alerte et non comme un résultat. Restent à mener la comparaison chiffrée avec la référence \texttt{isFlaggedFraud} et l'analyse détaillée des erreurs les plus fréquentes.
+
+\subsection{Tests fonctionnels de la plateforme}
+
+Neuf cas de test couvrent les fonctionnalités principales (tableau~\ref{tab:tests}). Les cas T6 et T9, la mise à jour d'une alerte prévue par le cas T5 et l'enregistrement de la contestation prévu par le cas T8 sont dès à présent couverts par des tests automatisés.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Cas de test fonctionnels prévus}
+  \label{tab:tests}
+  \begin{tabularx}{\textwidth}{@{}P{1cm} L L@{}}
+    \toprule
+    \textbf{Réf.} & \textbf{Cas de test} & \textbf{Résultat attendu} \\
+    \midrule
+    T1 & Importer un fichier de transactions valide, puis un fichier incorrect & Le premier est chargé, le second rejeté avec un rapport d'erreurs \\
+    T2 & Lancer la détection sur un lot de transactions & Un score et un niveau de risque sont produits et consultables \\
+    T3 & Explorer les relations d'un compte signalé dans le graphe & Le sous-graphe et les transferts associés sont affichés \\
+    T4 & Sélectionner une période et examiner les indicateurs temporels & Les indicateurs de la période sélectionnée sont recalculés \\
+    T5 & Générer une alerte, modifier son statut, ajouter un commentaire & Le statut change et le journal d'audit conserve les actions \\
+    T6 & Accéder à une fonctionnalité non autorisée selon le profil & L'opération est refusée et aucune donnée n'est divulguée \\
+    T7 & Déclencher une notification vers des coordonnées de test & L'envoi a lieu, son contenu est prudent et sa trace est conservée \\
+    T8 & Contester une alerte en tant que client, puis ouvrir l'espace de l'analyste & La contestation est enregistrée et le dossier apparaît en tête de la file de l'analyste \\
+    T9 & Réaffecter un dossier ou clore un dossier contesté en tant qu'analyste, puis en tant que responsable & L'opération est refusée à l'analyste et acceptée pour le responsable \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Vérification des analyses temporelles et relationnelles}
+
+Des jeux de test synthétiques contenant des comportements connus (succession rapide de transferts, concentration de fonds, relations répétées, cycle entre trois comptes) vérifieront que la plateforme les reconnaît ; le prototype intègre déjà un générateur de ce type. Une vérification spécifique portera sur le respect de l'ordre chronologique : une prédiction au pas $t$ ne doit utiliser aucune transaction postérieure.
+
+\subsection{Vérification de l'assistant conversationnel}
+
+L'assistant sera testé sur quatre catégories de questions : questions portant sur une transaction ou une alerte existante, demandes de synthèse sur une période donnée, questions portant sur une information absente de la base, et questions formulées par un utilisateur dont le profil n'autorise pas l'accès aux données demandées. Les réponses devront correspondre aux informations réellement disponibles, signaler explicitement les absences d'information et ne divulguer aucune donnée hors périmètre.
+
+\subsection{Validation globale et démonstration}
+
+La validation finale prendra la forme d'une démonstration complète, qui reprend les neuf scénarios fonctionnels du cahier des charges (annexe A, tableau~\ref{tab:scenarios}) : importation d'un fichier, analyse, visualisation, signalement d'une transaction, traitement de l'alerte, notification du client et interrogation de l'assistant. Les résultats, les limites connues et les conditions d'exécution seront documentés.
+
+\subsection{Tests automatisés et intégration continue}\label{sec:tests-auto}
+
+Une première part de cette stratégie est déjà en place. La plateforme dispose d'une suite de 523 tests automatisés, écrits avec pytest et répartis en vingt-trois fichiers (tableau~\ref{tab:tests-auto}). Ils portent en priorité sur la sécurité et le contrôle d'accès, domaines dans lesquels une erreur ne se voit pas à l'écran : une mesure de sécurité peut exister dans le code sans produire aucun effet, et seul un test qui rejoue la requête permet de s'en assurer.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Suite de tests automatisés}
+  \label{tab:tests-auto}
+  \begin{tabularx}{\textwidth}{@{}P{5.0cm} L P{1.1cm}@{}}
+    \toprule
+    \textbf{Fichier} & \textbf{Portée} & \textbf{Tests} \\
+    \midrule
+    \texttt{test\_api\_rbac} & Matrice d'autorisation de l'API par écran et par action, jetons, protection CSRF, fonctionnement sans données & 50 \\
+    \texttt{test\_reset\_mdp} & Réinitialisation par code : durée de vie, essais, usage unique, non-énumération & 45 \\
+    \texttt{test\_courriel} & Remise du code par courriel : contenu du message, repli sans messagerie, échec jamais révélé & 43 \\
+    \texttt{test\_dashboard\_rbac} & Cloisonnement par rôle des écrans et des menus du tableau de bord & 35 \\
+    \texttt{test\_hardening} & Autorisation centralisée, persistance, verrouillage, journal d'audit, valeurs admises & 35 \\
+    \texttt{test\_retour\_connexion} & Navigation : bouton Retour, retour à la page quittée après reconnexion & 34 \\
+    \texttt{test\_notifications} & Notifications : état «~lu~» persisté, cloisonnement par compte, purge, verdict remis au client & 32 \\
+    \texttt{test\_communication\_api} & Contrat entre le front et l'API : adresse appelée, CORS, hôtes admis & 28 \\
+    \texttt{test\_pilotage} & Indicateurs de pilotage : répartition, délais, dossiers en souffrance & 27 \\
+    \texttt{test\_security} & Primitives de sécurité : hachage, jetons, révocation par compte, sessions, verrouillage & 26 \\
+    \texttt{test\_scoring} & Chaîne de prédiction : assemblage des variables de graphe, dossiers créés par la prédiction & 24 \\
+    \texttt{test\_contestation} & Remontée des contestations et des reconnaissances, ordre de la file de l'analyste, espace client & 21 \\
+    \texttt{test\_durcissement\_jetons} & Audit de sécurité : CSRF signé, temps constant, longueur des mots de passe & 18 \\
+    \texttt{test\_lancement\_reseau} & Écoute de l'API sur IPv4 et IPv6 & 17 \\
+    \texttt{test\_titulaire\_dossier} & Titulaire d'un dossier désigné par son compte et non par son nom affiché & 16 \\
+    \texttt{test\_adresse\_remise} & Adresse de remise du code : stockage, migration du schéma, amorçage & 16 \\
+    \texttt{test\_erreurs\_serveur} & Erreurs serveur présentées comme telles, en JSON, sans message trompeur & 15 \\
+    \texttt{test\_ml\_metrics} & Registre des entraînements, distinction des exécutions antérieures à la correction & 11 \\
+    \texttt{test\_renouvellement\_jeton} & Renouvellement d'un jeton expiré, rejeu unique, motif d'un refus & 10 \\
+    \texttt{test\_etat\_application} & État de service porté par l'application et non par le module & 7 \\
+    \texttt{test\_retour\_apres\_\allowbreak deconnexion} & Retour à l'écran de connexion dans l'onglet courant après déconnexion & 6 \\
+    \texttt{test\_controle\_qualite} & Rejet d'un échantillon de scores aberrant & 5 \\
+    \texttt{test\_seed\_demo} & Données de démonstration complètes, sans écrasement de données existantes & 2 \\
+    \midrule
+    \textbf{Total} & & \textbf{523} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Ces tests sont exécutés automatiquement à chaque modification du code déposée sur le dépôt, par un service d'intégration continue (GitHub Actions) : une modification qui casse un test est signalée immédiatement. Les tests qui exigent l'API en fonctionnement sont ignorés lorsque celle-ci n'est pas démarrée, de sorte que la suite reste exécutable sans environnement complet ; ils sont exécutés dès que l'API est lancée.
+
+Une famille de tests vérifie par ailleurs le contrat de communication entre le front et l'API : l'adresse appelée, les origines autorisées, les en-têtes admis lors de la requête préliminaire du navigateur et les hôtes acceptés. Les défauts de cette nature, comme un échec de connexion dû à la résolution de \texttt{localhost} en IPv6 alors que l'API n'écoutait qu'en IPv4, n'étaient jusque-là visibles que dans un navigateur.
+
+Un contrôle de qualité protège enfin la chaîne de données elle-même. La génération de l'échantillon exploité par le tableau de bord est interrompue, sans rien écrire, si les scores produits sont dégénérés (moins de cent valeurs distinctes), si l'un des trois niveaux de risque est absent ou si des colonnes attendues manquent. Ce contrôle répond à un incident réel : après un réentraînement, un modèle ne produisait plus que deux valeurs de score, défaut qui n'avait été découvert que plusieurs jours plus tard, par un filtre d'interface resté vide.
+
+\section*{Conclusion}
+\addcontentsline{toc}{section}{Conclusion}
+
+Ce chapitre a précisé le fonctionnement des modules intelligents qui donnent corps à la plateforme. Le module de détection repose sur un modèle à arbres de gradient, enrichi de variables relationnelles et temporelles et évalué selon un protocole chronologique adapté au déséquilibre des classes ; un détecteur d'anomalies doit le compléter. Son entraînement a révélé une fuite structurelle du simulateur PaySim ; une fois corrigé, le modèle XGBoost retenu atteint une AUC-PR de 0,801. L'analyse des graphes et l'analyse temporelle fournissent des indicateurs relationnels et chronologiques calculés sans recours à l'information future, et permettent de repérer cinq structures et cinq comportements suspects. Le moteur de scoring consolide ces résultats en un indice de risque à trois niveaux, qui déclenche la création des alertes et, pour le niveau élevé, la notification prudente et traçable du client, la décision finale restant toujours du ressort de l'analyste. L'assistant conversationnel, fondé sur des outils contrôlés, restitue les motifs des alertes sans jamais sortir des données autorisées. Le prototype d'interface valide déjà l'ergonomie de ces parcours sur des données simulées, y compris la contestation d'une alerte par le client et son arbitrage par le responsable de la cellule ; une suite de tests automatisés, exécutée à chaque modification du code, en vérifie la sécurité et le contrôle d'accès, et la stratégie de tests définie encadre les vérifications qui restent à mener.
+
+% =========================================================================
+%  CONCLUSION GÉNÉRALE
+% =========================================================================
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{Conclusion générale}{}
+
+Ce projet avait pour ambition de répondre à une question centrale : comment détecter des fraudes bancaires de plus en plus coordonnées et étalées dans le temps, tout en rendant les résultats compréhensibles pour les analystes qui doivent les traiter. Ce travail a permis de passer du cahier des charges à une conception complète de la plateforme, puis à sa réalisation. L'étude du jeu de données PaySim a mis en évidence un déséquilibre extrême des classes, avec seulement 0,13~\% de fraudes, leur concentration sur les types \texttt{TRANSFER} et \texttt{CASH\_OUT}, ainsi que plusieurs limites, notamment des incohérences de soldes et un graphe peu dense, qui orientent directement les choix de modélisation et d'évaluation. Sur cette base, les besoins ont été formalisés en dix-huit fonctionnalités réparties en huit modules, les acteurs et leurs droits ont été définis selon un principe de séparation des responsabilités, et la plateforme a été modélisée au moyen d'une architecture en couches, de diagrammes UML de cas d'utilisation, de classes, de séquence et d'activité, et d'un modèle de données garantissant la traçabilité.
+
+La réponse apportée à la problématique repose sur la complémentarité de trois axes. Un modèle supervisé évalue chaque transaction ; l'analyse d'un multigraphe orienté et de graphes datés révèle les structures relationnelles et les comportements temporels suspects, sans jamais recourir à l'information future ; un moteur de scoring consolide ces signaux en trois niveaux de risque qui déclenchent les alertes et, pour le niveau élevé, la notification prudente du client, tandis qu'un assistant conversationnel fondé sur des outils contrôlés en explique les motifs sans sortir des données autorisées. La décision de qualifier une fraude reste dans tous les cas du ressort de l'analyste. Entraîné et évalué selon un protocole chronologique, le modèle supervisé a d'abord affiché des métriques parfaites, que l'analyse a attribuées à une règle de génération du simulateur ; corrigé, il atteint une AUC-PR de 0,801 et ordonne réellement les dossiers, ce qui rend exploitables les niveaux de risque. Un prototype d'interface a déjà permis de valider l'ergonomie de ces parcours sur des données simulées. Il distingue quatre rôles, chacun restreint à son métier : l'administrateur exploite la plateforme sans lire les données nominatives, l'analyste instruit les dossiers, le responsable de la cellule les répartit et arbitre les contestations, et le client peut contester une opération depuis son espace, contestation que la plateforme remonte en priorité aux analystes, ou réinitialiser lui-même son mot de passe par un code à usage unique. Il s'accompagne d'une suite de 523 tests automatisés, exécutée à chaque modification du code.
+
+Ce travail présente néanmoins plusieurs limites. PaySim étant un jeu de données synthétique, les résultats obtenus ne seront pas directement transposables à des données bancaires réelles, et la faible densité de son graphe restreint l'observation de structures relationnelles complexes. Dans PaySim, les variables de solde révèlent la fraude par construction : la performance réaliste du modèle s'établit à 0,801 d'AUC-PR une fois ces variables écartées, et rien ne garantit qu'elle se transpose telle quelle à des données réelles. L'assistant repose encore sur un moteur à règles, le détecteur d'anomalies prévu en complément du modèle supervisé n'est pas encore réalisé, et les poids et seuils du score consolidé demeurent provisoires. Les travaux à venir portent donc sur l'intégration d'un détecteur d'anomalies (Isolation Forest), qui complétera le modèle supervisé sur les comportements absents des étiquettes, et d'un modèle de langage avec recherche augmentée, sur l'envoi effectif des notifications, les graphes temporels et les vérifications de l'assistant, ainsi que sur le renforcement de la sécurité, avec l'authentification à deux facteurs et la terminaison TLS. Les réseaux de neurones sur graphes, prototypés sur PaySim, n'y obtiennent qu'une AUC-PR de 0,379, faute de comptes récurrents ; ils restent en revanche pertinents sur des données bancaires réelles, où le graphe est dense et persistant.
+
+% =========================================================================
+%  BIBLIOGRAPHIE
+% =========================================================================
+\cleardoublepage
+\phantomsection
+\addcontentsline{toc}{chapter}{Bibliographie}
+\begin{thebibliography}{99}
+\NoAutoSpacing % titres anglais : pas d'espace avant les deux-points
+
+\bibitem{bolton2002} R.~J.~Bolton et D.~J.~Hand, \textit{Statistical Fraud Detection: A Review}, Statistical Science, vol.~17, n$^\circ$~3, 2002.
+
+\bibitem{phua2010} C.~Phua, V.~Lee, K.~Smith et R.~Gayler, \textit{A Comprehensive Survey of Data Mining-based Fraud Detection Research}, arXiv:1009.6119, 2010.
+
+\bibitem{lopez2016} E.~A.~Lopez-Rojas, A.~Elmir et S.~Axelsson, \textit{PaySim: A Financial Mobile Money Simulator for Fraud Detection}, 28th European Modeling and Simulation Symposium (EMSS), Larnaca, 2016.
+
+\bibitem{kaggle_paysim} \textit{Synthetic Financial Datasets For Fraud Detection (PaySim)}, jeu de données Kaggle, \texttt{https://www.kaggle.com/datasets/ealaxi/paysim1}.
+
+\bibitem{chen2016} T.~Chen et C.~Guestrin, \textit{XGBoost: A Scalable Tree Boosting System}, ACM SIGKDD, 2016.
+
+\bibitem{ke2017} G.~Ke et al., \textit{LightGBM: A Highly Efficient Gradient Boosting Decision Tree}, Advances in Neural Information Processing Systems (NIPS), 2017.
+
+\bibitem{liu2008} F.~T.~Liu, K.~M.~Ting et Z.-H.~Zhou, \textit{Isolation Forest}, IEEE International Conference on Data Mining (ICDM), 2008.
+
+\bibitem{chawla2002} N.~V.~Chawla, K.~W.~Bowyer, L.~O.~Hall et W.~P.~Kegelmeyer, \textit{SMOTE: Synthetic Minority Over-sampling Technique}, Journal of Artificial Intelligence Research, vol.~16, 2002.
+
+\bibitem{saito2015} T.~Saito et M.~Rehmsmeier, \textit{The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets}, PLoS ONE, vol.~10, n$^\circ$~3, 2015.
+
+\bibitem{hagberg2008} A.~A.~Hagberg, D.~A.~Schult et P.~J.~Swart, \textit{Exploring Network Structure, Dynamics, and Function using NetworkX}, Proceedings of the 7th Python in Science Conference (SciPy), 2008.
+
+\bibitem{page1999} L.~Page, S.~Brin, R.~Motwani et T.~Winograd, \textit{The PageRank Citation Ranking: Bringing Order to the Web}, rapport technique, Stanford InfoLab, 1999.
+
+\bibitem{brandes2001} U.~Brandes, \textit{A Faster Algorithm for Betweenness Centrality}, Journal of Mathematical Sociology, vol.~25, n$^\circ$~2, 2001.
+
+\bibitem{kipf2017} T.~N.~Kipf et M.~Welling, \textit{Semi-Supervised Classification with Graph Convolutional Networks}, International Conference on Learning Representations (ICLR), 2017.
+
+\bibitem{weber2019} M.~Weber et al., \textit{Anti-Money Laundering in Bitcoin: Experimenting with Graph Convolutional Networks for Financial Forensics}, KDD Workshop on Anomaly Detection in Finance, 2019.
+
+\bibitem{lewis2020} P.~Lewis et al., \textit{Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks}, Advances in Neural Information Processing Systems (NeurIPS), 2020.
+
+\bibitem{lundberg2017} S.~M.~Lundberg et S.-I.~Lee, \textit{A Unified Approach to Interpreting Model Predictions}, Advances in Neural Information Processing Systems (NIPS), 2017.
+
+\end{thebibliography}
+
+% =========================================================================
+%  ANNEXE A
+% =========================================================================
+\chapter*{Annexes}
+\addcontentsline{toc}{chapter}{Annexes}
+\markboth{Annexes}{}
+
+\section*{Annexe A : Scénarios fonctionnels attendus}
+\addcontentsline{toc}{section}{Annexe A : Scénarios fonctionnels attendus}
+\setcounter{table}{0}\renewcommand{\thetable}{A.\arabic{table}}
+
+Les neuf scénarios définis par le cahier des charges sont repris dans le tableau~\ref{tab:scenarios}, accompagnés des sections du rapport où les éléments de conception correspondants sont décrits.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Scénarios fonctionnels attendus et sections correspondantes}
+  \label{tab:scenarios}
+  \begin{tabularx}{\textwidth}{@{}P{3.2cm} L P{2.0cm}@{}}
+    \toprule
+    \textbf{Scénario} & \textbf{Déroulement attendu} & \textbf{Sections} \\
+    \midrule
+    1. Importation et préparation & Un administrateur importe un ensemble de transactions ; le système vérifie la conformité des données, réalise les traitements nécessaires et rend les informations disponibles pour les analyses & \ref{sec:donnees-mod}, \ref{sec:integrite} \\
+    2. Détection d'une transaction suspecte & Une transaction est soumise au système intelligent, qui produit un résultat de détection accompagné des informations de risque correspondantes & \ref{sec:seq}, \ref{ch:detection}, \ref{sec:resultats}, \ref{ch:scoring} \\
+    3. Exploration des relations & Une transaction signalée est sélectionnée ; le système présente les comptes concernés, leurs interactions et les principales informations relationnelles & \ref{ch:graphes} \\
+    4. Activité temporelle inhabituelle & Une période et un compte sont sélectionnés ; la plateforme affiche l'évolution des transactions et signale les comportements inhabituels détectés & \ref{ch:temporel} \\
+    5. Génération et traitement d'une alerte & Le système identifie un comportement répondant aux critères de risque ; une alerte est créée, puis examinée, commentée et mise à jour par l'analyste & \ref{sec:seq}, \ref{ch:scoring} \\
+    6. Investigation assistée par chatbot & L'analyste sélectionne une alerte et pose une question en langage naturel ; l'assistant consulte les informations autorisées et produit une réponse contextualisée & \ref{sec:seq}, \ref{ch:assistant} \\
+    7. Consultation des statistiques & Un utilisateur accède au tableau de bord afin de consulter les indicateurs globaux, les tendances temporelles et la répartition des alertes & \ref{ch:dashboard} \\
+    8. Contrôle des accès & Un utilisateur tente d'accéder à une fonctionnalité non autorisée ; l'application refuse l'opération et préserve la confidentialité des données & \ref{ch:acteurs}, \ref{sec:seq}, \ref{sec:tests-auto} \\
+    9. Notification d'une transaction suspecte & Lorsqu'une transaction atteint le niveau de risque défini, une alerte est générée et une notification est adressée au client par un canal de test ; l'envoi est enregistré et consultable & \ref{sec:seq}, \ref{sec:notif} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\end{document}
